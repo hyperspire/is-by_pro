@@ -46,7 +46,6 @@ use is_by_pro::{
   PAYPAL_ENV,
   AD_ADMIN_UID,
   AD_ADMIN_USER,
-  AES256_KEY_ENV,
   MLKEM_AT_REST_ENV,
   VAPID_ENV,
 };
@@ -91,14 +90,10 @@ async fn main() -> std::io::Result<()> {
   let _ = dotenvy::from_path(MYSQL_ENV);
   let _ = dotenvy::from_path(PAYPAL_ENV);
   let _ = dotenvy::from_path(MLKEM_AT_REST_ENV);
-  let _ = dotenvy::from_path(AES256_KEY_ENV);
   let _ = dotenvy::from_path(VAPID_ENV);
 
   init_server_mlkem_keys_from_env()
     .expect("Failed to initialize server ML-KEM-768 at-rest keys");
-  if let Err(err) = init_legacy_aes256_from_env() {
-    panic!("Invalid legacy AES256_KEY: {}", err);
-  }
 
   let db_pool = create_db_pool()
     .await
