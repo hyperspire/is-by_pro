@@ -77,3 +77,23 @@ pub fn remove_cookie(name: &str) -> Cookie<'static> {
   cookie.make_removal();
   cookie
 }
+
+pub fn build_auth_cookie(name: &str, value: String, host: &str) -> Cookie<'static> {
+  let host_no_port = host.split(':').next().unwrap_or_default().trim_end_matches('.');
+  let mut builder = Cookie::build(name.to_string(), value)
+    .path("/")
+    .http_only(true)
+    .secure(true);
+  if host_no_port.eq_ignore_ascii_case(crate::DOMAIN)
+    || host_no_port.eq_ignore_ascii_case(&format!("www.{}", crate::DOMAIN))
+  {
+    builder = builder.domain(crate::DOMAIN);
+  }
+  builder.finish()
+}
+
+pub fn remove_auth_cookie(name: &str, host: &str) -> Cookie<'static> {
+  let mut cookie = build_auth_cookie(name, String::new(), host);
+  cookie.make_removal();
+  cookie
+}

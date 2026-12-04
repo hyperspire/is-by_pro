@@ -1,5 +1,5 @@
 use crate::{models::*, db::*, utils::*, auth::*, render::*, crypto::*, paypal::*};
-use actix_web::{get, post, web, HttpRequest, HttpResponse, Responder, Either, cookie::Cookie};
+use actix_web::{get, post, web, HttpRequest, HttpResponse, Responder, Either};
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use serde_json::{Value, json};
 use actix_multipart::Multipart;
@@ -3254,15 +3254,11 @@ pub async fn github_auth_start_impl(req: HttpRequest, state: web::Data<AppState>
     oauth_state
   );
 
+  let host = req.connection_info().host().to_owned();
+
   HttpResponse::Found()
     .insert_header(("Location", url))
-    .cookie(
-      Cookie::build("gh_oauth_state", oauth_state)
-        .path("/")
-        .http_only(true)
-        .secure(true)
-        .finish(),
-    )
+    .cookie(build_auth_cookie("gh_oauth_state", oauth_state, &host))
     .finish()
 }
 
@@ -3372,26 +3368,18 @@ pub async fn github_auth_callback_impl(
       .body(format!("Failed to persist GitHub user: {}", err));
   }
 
+  let host = req.connection_info().host().to_owned();
+
   match render_profile_html(&state, user.id as i64, &user.login, Some(user.id as i64)).await {
     Ok(_) => HttpResponse::SeeOther()
       .insert_header(("Location", format!("/v1/profile/{}", user.login)))
-      .cookie(
-        Cookie::build("ib_uid", user.id.to_string())
-          .path("/")
-          .http_only(true)
-          .secure(true)
-          .finish(),
-      )
-      .cookie(
-        Cookie::build("ib_user", user.login.clone())
-          .path("/")
-          .http_only(true)
-          .secure(true)
-          .finish(),
-      )
+      .cookie(build_auth_cookie("ib_uid", user.id.to_string(), &host))
+      .cookie(build_auth_cookie("ib_user", user.login.clone(), &host))
+      .cookie(remove_auth_cookie("gh_oauth_state", &host))
       .cookie(remove_cookie("gh_oauth_state"))
       .finish(),
     Err(err) => HttpResponse::InternalServerError()
+      .cookie(remove_auth_cookie("gh_oauth_state", &host))
       .cookie(remove_cookie("gh_oauth_state"))
       .body(err),
   }

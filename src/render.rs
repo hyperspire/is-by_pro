@@ -611,9 +611,9 @@ pub async fn render_profile_html(
     format!(
       r#"<a class="post-form-display" href="javascript:void(0);">:[[ :post: ]]:</a>
         <a class="pro-home-display" href="https://{DOMAIN}/v1/profile/{session_ib_user}">:[[ :profile-home: ]]:</a>
-        <a class="war-room-display" href="https://{DOMAIN}/v1/warroom?ib_uid={session_ib_uid}&ib_user={session_ib_user}">:[[ :war-room: ]]:</a>
+        <a class="war-room-display" href="/v1/warroom?ib_uid={session_ib_uid}&ib_user={session_ib_user}">:[[ :war-room: ]]:</a>
         <a class="projects-display" href="https://{DOMAIN}/v1/projects?ib_uid={session_ib_uid}&ib_user={session_ib_user}">:[[ :projects: ]]:</a>
-        <a class="dm-inbox-display" href="https://{DOMAIN}/v1/inbox?ib_uid={session_ib_uid}&ib_user={session_ib_user}"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle; margin-right: 4px;"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg> <span id="dm-unread-count">{unread_dm_count}</span></a>"#,
+        <a class="dm-inbox-display" href="/v1/inbox?ib_uid={session_ib_uid}&ib_user={session_ib_user}"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle; margin-right: 4px;"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg> <span id="dm-unread-count">{unread_dm_count}</span></a>"#,
       session_ib_uid = session_nav_uid,
       session_ib_user = escape_html(session_nav_user),
       unread_dm_count = unread_dm_count
@@ -1150,7 +1150,7 @@ pub async fn render_profile_mobile_html(
       </div>
     </a>
     <a class="war-room-display"
-      href="https://{DOMAIN}/v1/warroom?ib_uid={session_ib_uid}&amp;ib_user={session_ib_user}">
+      href="/v1/warroom?ib_uid={session_ib_uid}&amp;ib_user={session_ib_user}">
       <div class="nav-icon">
         <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none"
           stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -1172,7 +1172,7 @@ pub async fn render_profile_mobile_html(
         </svg>
       </div>
     </a>
-    <a class="dm-inbox-display" href="https://{DOMAIN}/v1/inbox?ib_uid={session_ib_uid}&ib_user={session_ib_user}">
+    <a class="dm-inbox-display" href="/v1/inbox?ib_uid={session_ib_uid}&ib_user={session_ib_user}">
       <div class="nav-icon">
         <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none"
           stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
@@ -1308,9 +1308,9 @@ pub async fn render_search_users_html(
     format!(
       r#"<a class="post-form-display" href="javascript:void(0);">:[[ :post: ]]:</a>
         <a class="pro-home-display" href="https://{DOMAIN}/v1/profile/{session_ib_user}">:[[ :profile-home: ]]:</a>
-        <a class="war-room-display" href="https://{DOMAIN}/v1/warroom?ib_uid={session_ib_uid}&ib_user={session_ib_user}">:[[ :war-room: ]]:</a>
+        <a class="war-room-display" href="/v1/warroom?ib_uid={session_ib_uid}&ib_user={session_ib_user}">:[[ :war-room: ]]:</a>
         <a class="projects-display" href="https://{DOMAIN}/v1/projects?ib_uid={session_ib_uid}&ib_user={session_ib_user}">:[[ :projects: ]]:</a>
-        <a class="dm-inbox-display" href="https://{DOMAIN}/v1/inbox?ib_uid={session_ib_uid}&ib_user={session_ib_user}"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle; margin-right: 4px;"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg> <span id="dm-unread-count">{unread_dm_count}</span></a>"#,
+        <a class="dm-inbox-display" href="/v1/inbox?ib_uid={session_ib_uid}&ib_user={session_ib_user}"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle; margin-right: 4px;"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg> <span id="dm-unread-count">{unread_dm_count}</span></a>"#,
       session_ib_uid = session_nav_uid,
       session_ib_user = escape_html(session_nav_user),
       unread_dm_count = unread_dm_count
@@ -1608,7 +1608,7 @@ pub async fn render_search_users_mobile_html(
       </div>
     </a>
     <a class="war-room-display"
-      href="https://{DOMAIN}/v1/warroom?ib_uid={session_ib_uid}&amp;ib_user={session_ib_user}">
+      href="/v1/warroom?ib_uid={session_ib_uid}&amp;ib_user={session_ib_user}">
       <div class="nav-icon">
         <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none"
           stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -1630,7 +1630,7 @@ pub async fn render_search_users_mobile_html(
         </svg>
       </div>
     </a>
-    <a class="dm-inbox-display" href="https://{DOMAIN}/v1/inbox?ib_uid={session_ib_uid}&ib_user={session_ib_user}">
+    <a class="dm-inbox-display" href="/v1/inbox?ib_uid={session_ib_uid}&ib_user={session_ib_user}">
       <div class="nav-icon">
         <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none"
           stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
@@ -1810,7 +1810,7 @@ pub async fn render_search_posts_mobile_html(
       </div>
     </a>
     <a class="war-room-display"
-      href="https://{DOMAIN}/v1/warroom?ib_uid={session_ib_uid}&amp;ib_user={session_ib_user}">
+      href="/v1/warroom?ib_uid={session_ib_uid}&amp;ib_user={session_ib_user}">
       <div class="nav-icon">
         <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none"
           stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -1832,7 +1832,7 @@ pub async fn render_search_posts_mobile_html(
         </svg>
       </div>
     </a>
-    <a class="dm-inbox-display" href="https://{DOMAIN}/v1/inbox?ib_uid={session_ib_uid}&ib_user={session_ib_user}">
+    <a class="dm-inbox-display" href="/v1/inbox?ib_uid={session_ib_uid}&ib_user={session_ib_user}">
       <div class="nav-icon">
         <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none"
           stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
@@ -1986,9 +1986,9 @@ pub async fn render_search_posts_html(
     format!(
       r#"<a class="post-form-display" href="javascript:void(0);">:[[ :post: ]]:</a>
         <a class="pro-home-display" href="https://{DOMAIN}/v1/profile/{session_ib_user}">:[[ :profile-home: ]]:</a>
-        <a class="war-room-display" href="https://{DOMAIN}/v1/warroom?ib_uid={session_ib_uid}&ib_user={session_ib_user}">:[[ :war-room: ]]:</a>
+        <a class="war-room-display" href="/v1/warroom?ib_uid={session_ib_uid}&ib_user={session_ib_user}">:[[ :war-room: ]]:</a>
         <a class="projects-display" href="https://{DOMAIN}/v1/projects?ib_uid={session_ib_uid}&ib_user={session_ib_user}">:[[ :projects: ]]:</a>
-        <a class="dm-inbox-display" href="https://{DOMAIN}/v1/inbox?ib_uid={session_ib_uid}&ib_user={session_ib_user}"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle; margin-right: 4px;"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg> <span id="dm-unread-count">{unread_dm_count}</span></a>"#,
+        <a class="dm-inbox-display" href="/v1/inbox?ib_uid={session_ib_uid}&ib_user={session_ib_user}"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle; margin-right: 4px;"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg> <span id="dm-unread-count">{unread_dm_count}</span></a>"#,
       session_ib_uid = session_nav_uid,
       session_ib_user = escape_html(session_nav_user),
       unread_dm_count = unread_dm_count
@@ -2188,7 +2188,7 @@ pub async fn render_projects_html(
                 <input class="post-submit" type="submit" value="Send Invite" style="display: inline-block; width: auto; margin-left: 10px;">
               </form>
               <br>
-              <button class="post-submit" style="width: auto !important; height: auto !important; min-width: 133px; min-height: 33px;" onclick="window.location.href='https://{DOMAIN}/v1/inbox?ib_uid={ib_uid}&ib_user={ib_user}&project_id={project_id}'">Open Project Chat</button>
+              <button class="post-submit" style="width: auto !important; height: auto !important; min-width: 133px; min-height: 33px;" onclick="window.location.href='/v1/inbox?ib_uid={ib_uid}&ib_user={ib_user}&project_id={project_id}'">Open Project Chat</button>
             </div>"#,
             owner_link = owner_link,
             updated_at = escape_html(&row.updated_at),
@@ -2263,7 +2263,7 @@ pub async fn render_projects_html(
             String::new()
           };
           let chat_button = if already_reinforcing {
-            format!(r#"<br><button class="post-submit" style="width: auto !important; height: auto !important; min-width: 133px; min-height: 33px;" onclick="window.location.href='https://{DOMAIN}/v1/inbox?ib_uid={ib_uid}&ib_user={ib_user}&project_id={project_id}'">Open Project Chat</button>"#,
+            format!(r#"<br><button class="post-submit" style="width: auto !important; height: auto !important; min-width: 133px; min-height: 33px;" onclick="window.location.href='/v1/inbox?ib_uid={ib_uid}&ib_user={ib_user}&project_id={project_id}'">Open Project Chat</button>"#,
                     ib_uid = ib_uid, ib_user = escape_html(ib_user), project_id = row.id)
           } else {
             String::new()
@@ -2327,9 +2327,9 @@ pub async fn render_projects_html(
     format!(
       r#"<a class="post-form-display" href="javascript:void(0);">:[[ :post: ]]:</a>
         <a class="pro-home-display" href="https://{DOMAIN}/v1/profile/{session_ib_user}">:[[ :profile-home: ]]:</a>
-        <a class="war-room-display" href="https://{DOMAIN}/v1/warroom?ib_uid={session_ib_uid}&ib_user={session_ib_user}">:[[ :war-room: ]]:</a>
+        <a class="war-room-display" href="/v1/warroom?ib_uid={session_ib_uid}&ib_user={session_ib_user}">:[[ :war-room: ]]:</a>
         <a class="projects-display" href="https://{DOMAIN}/v1/projects?ib_uid={session_ib_uid}&ib_user={session_ib_user}">:[[ :projects: ]]:</a>
-        <a class="dm-inbox-display" href="https://{DOMAIN}/v1/inbox?ib_uid={session_ib_uid}&ib_user={session_ib_user}"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle; margin-right: 4px;"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg> <span id="dm-unread-count">{unread_dm_count}</span></a>"#,
+        <a class="dm-inbox-display" href="/v1/inbox?ib_uid={session_ib_uid}&ib_user={session_ib_user}"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle; margin-right: 4px;"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg> <span id="dm-unread-count">{unread_dm_count}</span></a>"#,
       session_ib_uid = session_nav_uid,
       session_ib_user = escape_html(session_nav_user),
       unread_dm_count = unread_dm_count
@@ -2620,7 +2620,7 @@ pub async fn render_projects_mobile_html(
                 <input class="post-submit" type="submit" value="Send Invite" style="display: inline-block; width: auto; margin-left: 10px;">
               </form>
               <br>
-              <button class="post-submit" style="width: auto !important; height: auto !important; min-width: 133px; min-height: 33px;" onclick="window.location.href='https://{DOMAIN}/v1/inbox?ib_uid={ib_uid}&ib_user={ib_user}&project_id={project_id}'">Open Project Chat</button>
+              <button class="post-submit" style="width: auto !important; height: auto !important; min-width: 133px; min-height: 33px;" onclick="window.location.href='/v1/inbox?ib_uid={ib_uid}&ib_user={ib_user}&project_id={project_id}'">Open Project Chat</button>
             </div>"#,
             owner_link = owner_link,
             updated_at = escape_html(&row.updated_at),
@@ -2729,7 +2729,7 @@ pub async fn render_projects_mobile_html(
             reinforcements_badge = reinforcements_badge,
             quick_response_form = quick_response_form,
             project_chat_button = if already_reinforcing {
-              format!("<br><button class=\"post-submit\" style=\"width: auto !important; height: auto !important; min-width: 133px; min-height: 33px;\" onclick=\"window.location.href='https://{DOMAIN}/v1/inbox?ib_uid={ib_uid}&ib_user={ib_user}&project_id={project_id}'\">Open Project Chat</button>", DOMAIN = crate::DOMAIN, ib_uid = ib_uid, ib_user = escape_html(ib_user), project_id = row.id)
+              format!("<br><button class=\"post-submit\" style=\"width: auto !important; height: auto !important; min-width: 133px; min-height: 33px;\" onclick=\"window.location.href='/v1/inbox?ib_uid={ib_uid}&ib_user={ib_user}&project_id={project_id}'\">Open Project Chat</button>", ib_uid = ib_uid, ib_user = escape_html(ib_user), project_id = row.id)
             } else {
               String::new()
             }
@@ -2804,7 +2804,7 @@ pub async fn render_projects_mobile_html(
       </div>
     </a>
     <a class="war-room-display"
-      href="https://{DOMAIN}/v1/warroom?ib_uid={session_ib_uid}&amp;ib_user={session_ib_user}">
+      href="/v1/warroom?ib_uid={session_ib_uid}&amp;ib_user={session_ib_user}">
       <div class="nav-icon">
         <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none"
           stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -2826,7 +2826,7 @@ pub async fn render_projects_mobile_html(
         </svg>
       </div>
     </a>
-    <a class="dm-inbox-display" href="https://{DOMAIN}/v1/inbox?ib_uid={session_ib_uid}&ib_user={session_ib_user}">
+    <a class="dm-inbox-display" href="/v1/inbox?ib_uid={session_ib_uid}&ib_user={session_ib_user}">
       <div class="nav-icon">
         <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none"
           stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
@@ -3066,9 +3066,9 @@ pub async fn render_search_projects_html(
     format!(
       r#"<a class="post-form-display" href="javascript:void(0);">:[[ :post: ]]:</a>
         <a class="pro-home-display" href="https://{DOMAIN}/v1/profile/{session_ib_user}">:[[ :profile-home: ]]:</a>
-        <a class="war-room-display" href="https://{DOMAIN}/v1/warroom?ib_uid={session_ib_uid}&ib_user={session_ib_user}">:[[ :war-room: ]]:</a>
+        <a class="war-room-display" href="/v1/warroom?ib_uid={session_ib_uid}&ib_user={session_ib_user}">:[[ :war-room: ]]:</a>
         <a class="projects-display" href="https://{DOMAIN}/v1/projects?ib_uid={session_ib_uid}&ib_user={session_ib_user}">:[[ :projects: ]]:</a>
-        <a class="dm-inbox-display" href="https://{DOMAIN}/v1/inbox?ib_uid={session_ib_uid}&ib_user={session_ib_user}"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle; margin-right: 4px;"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg> <span id="dm-unread-count">{unread_dm_count}</span></a>"#,
+        <a class="dm-inbox-display" href="/v1/inbox?ib_uid={session_ib_uid}&ib_user={session_ib_user}"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle; margin-right: 4px;"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg> <span id="dm-unread-count">{unread_dm_count}</span></a>"#,
       session_ib_uid = session_nav_uid,
       session_ib_user = escape_html(session_nav_user),
       unread_dm_count = unread_dm_count
@@ -3427,7 +3427,7 @@ pub async fn render_search_projects_mobile_html(
       </div>
     </a>
     <a class="war-room-display"
-      href="https://{DOMAIN}/v1/warroom?ib_uid={session_ib_uid}&amp;ib_user={session_ib_user}">
+      href="/v1/warroom?ib_uid={session_ib_uid}&amp;ib_user={session_ib_user}">
       <div class="nav-icon">
         <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none"
           stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -3449,7 +3449,7 @@ pub async fn render_search_projects_mobile_html(
         </svg>
       </div>
     </a>
-    <a class="dm-inbox-display" href="https://{DOMAIN}/v1/inbox?ib_uid={session_ib_uid}&ib_user={session_ib_user}">
+    <a class="dm-inbox-display" href="/v1/inbox?ib_uid={session_ib_uid}&ib_user={session_ib_user}">
       <div class="nav-icon">
         <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none"
           stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
@@ -3583,7 +3583,7 @@ pub async fn render_user_search_section_html(
       </div>
     </a>
     <a class="war-room-display"
-      href="https://{DOMAIN}/v1/warroom?ib_uid={session_ib_uid}&amp;ib_user={session_ib_user}">
+      href="/v1/warroom?ib_uid={session_ib_uid}&amp;ib_user={session_ib_user}">
       <div class="nav-icon">
         <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none"
           stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -3605,7 +3605,7 @@ pub async fn render_user_search_section_html(
         </svg>
       </div>
     </a>
-    <a class="dm-inbox-display" href="https://{DOMAIN}/v1/inbox?ib_uid={session_ib_uid}&ib_user={session_ib_user}">
+    <a class="dm-inbox-display" href="/v1/inbox?ib_uid={session_ib_uid}&ib_user={session_ib_user}">
       <div class="nav-icon">
         <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none"
           stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
@@ -3967,9 +3967,9 @@ pub async fn render_war_room_html(
     format!(
       r#"<a class="post-form-display" href="javascript:void(0);">:[[ :post: ]]:</a>
         <a class="pro-home-display" href="https://{DOMAIN}/v1/profile/{session_ib_user}">:[[ :profile-home: ]]:</a>
-        <a class="war-room-display" href="https://{DOMAIN}/v1/warroom?ib_uid={session_ib_uid}&ib_user={session_ib_user}">:[[ :war-room: ]]:</a>
+        <a class="war-room-display" href="/v1/warroom?ib_uid={session_ib_uid}&ib_user={session_ib_user}">:[[ :war-room: ]]:</a>
         <a class="projects-display" href="https://{DOMAIN}/v1/projects?ib_uid={session_ib_uid}&ib_user={session_ib_user}">:[[ :projects: ]]:</a>
-        <a class="dm-inbox-display" href="https://{DOMAIN}/v1/inbox?ib_uid={session_ib_uid}&ib_user={session_ib_user}"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle; margin-right: 4px;"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg> <span id="dm-unread-count">{unread_dm_count}</span></a>"#,
+        <a class="dm-inbox-display" href="/v1/inbox?ib_uid={session_ib_uid}&ib_user={session_ib_user}"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle; margin-right: 4px;"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg> <span id="dm-unread-count">{unread_dm_count}</span></a>"#,
       session_ib_uid = session_nav_uid,
       session_ib_user = escape_html(session_nav_user),
       unread_dm_count = unread_dm_count
@@ -4205,7 +4205,7 @@ pub async fn render_war_room_mobile_html(
       </div>
     </a>
     <a class="war-room-display"
-      href="https://{DOMAIN}/v1/warroom?ib_uid={session_ib_uid}&amp;ib_user={session_ib_user}">
+      href="/v1/warroom?ib_uid={session_ib_uid}&amp;ib_user={session_ib_user}">
       <div class="nav-icon">
         <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none"
           stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -4227,7 +4227,7 @@ pub async fn render_war_room_mobile_html(
         </svg>
       </div>
     </a>
-    <a class="dm-inbox-display" href="https://{DOMAIN}/v1/inbox?ib_uid={session_ib_uid}&ib_user={session_ib_user}">
+    <a class="dm-inbox-display" href="/v1/inbox?ib_uid={session_ib_uid}&ib_user={session_ib_user}">
       <div class="nav-icon">
         <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none"
           stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
@@ -4339,9 +4339,9 @@ pub async fn render_inbox_html(
     format!(
       r#"<a class="post-form-display" href="javascript:void(0);">:[[ :post: ]]:</a>
         <a class="pro-home-display" href="https://{DOMAIN}/v1/profile/{session_ib_user}">:[[ :profile-home: ]]:</a>
-        <a class="war-room-display" href="https://{DOMAIN}/v1/warroom?ib_uid={session_ib_uid}&ib_user={session_ib_user}">:[[ :war-room: ]]:</a>
+        <a class="war-room-display" href="/v1/warroom?ib_uid={session_ib_uid}&ib_user={session_ib_user}">:[[ :war-room: ]]:</a>
         <a class="projects-display" href="https://{DOMAIN}/v1/projects?ib_uid={session_ib_uid}&ib_user={session_ib_user}">:[[ :projects: ]]:</a>
-        <a class="dm-inbox-display" href="https://{DOMAIN}/v1/inbox?ib_uid={session_ib_uid}&ib_user={session_ib_user}"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle; margin-right: 4px;"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg> <span id="dm-unread-count">{unread_dm_count}</span></a>"#,
+        <a class="dm-inbox-display" href="/v1/inbox?ib_uid={session_ib_uid}&ib_user={session_ib_user}"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle; margin-right: 4px;"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg> <span id="dm-unread-count">{unread_dm_count}</span></a>"#,
       session_ib_uid = session_nav_uid,
       session_ib_user = escape_html(session_nav_user),
       unread_dm_count = unread_dm_count
@@ -4713,7 +4713,7 @@ pub async fn render_inbox_mobile_html(
       </div>
     </a>
     <a class="war-room-display"
-      href="https://{DOMAIN}/v1/warroom?ib_uid={session_ib_uid}&amp;ib_user={session_ib_user}">
+      href="/v1/warroom?ib_uid={session_ib_uid}&amp;ib_user={session_ib_user}">
       <div class="nav-icon">
         <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none"
           stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -4735,7 +4735,7 @@ pub async fn render_inbox_mobile_html(
         </svg>
       </div>
     </a>
-    <a class="dm-inbox-display" href="https://{DOMAIN}/v1/inbox?ib_uid={session_ib_uid}&ib_user={session_ib_user}">
+    <a class="dm-inbox-display" href="/v1/inbox?ib_uid={session_ib_uid}&ib_user={session_ib_user}">
       <div class="nav-icon">
         <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none"
           stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
@@ -4910,9 +4910,9 @@ pub async fn render_single_post_html(
     format!(
       r#"<a class="post-form-display" href="javascript:void(0);">:[[ :post: ]]:</a>
         <a class="pro-home-display" href="https://{DOMAIN}/v1/profile/{session_ib_user}">:[[ :profile-home: ]]:</a>
-        <a class="war-room-display" href="https://{DOMAIN}/v1/warroom?ib_uid={session_ib_uid}&ib_user={session_ib_user}">:[[ :war-room: ]]:</a>
+        <a class="war-room-display" href="/v1/warroom?ib_uid={session_ib_uid}&ib_user={session_ib_user}">:[[ :war-room: ]]:</a>
         <a class="projects-display" href="https://{DOMAIN}/v1/projects?ib_uid={session_ib_uid}&ib_user={session_ib_user}">:[[ :projects: ]]:</a>
-        <a class="dm-inbox-display" href="https://{DOMAIN}/v1/inbox?ib_uid={session_ib_uid}&ib_user={session_ib_user}"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle; margin-right: 4px;"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg> <span id="dm-unread-count">{unread_dm_count}</span></a>"#,
+        <a class="dm-inbox-display" href="/v1/inbox?ib_uid={session_ib_uid}&ib_user={session_ib_user}"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle; margin-right: 4px;"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg> <span id="dm-unread-count">{unread_dm_count}</span></a>"#,
       session_ib_uid = session_nav_uid,
       session_ib_user = escape_html(session_nav_user),
       unread_dm_count = unread_dm_count
@@ -5269,7 +5269,7 @@ pub async fn render_single_post_mobile_html(
       </div>
     </a>
     <a class="war-room-display"
-      href="https://{DOMAIN}/v1/warroom?ib_uid={session_ib_uid}&amp;ib_user={session_ib_user}">
+      href="/v1/warroom?ib_uid={session_ib_uid}&amp;ib_user={session_ib_user}">
       <div class="nav-icon">
         <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none"
           stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -5291,7 +5291,7 @@ pub async fn render_single_post_mobile_html(
         </svg>
       </div>
     </a>
-    <a class="dm-inbox-display" href="https://{DOMAIN}/v1/inbox?ib_uid={session_ib_uid}&ib_user={session_ib_user}">
+    <a class="dm-inbox-display" href="/v1/inbox?ib_uid={session_ib_uid}&ib_user={session_ib_user}">
       <div class="nav-icon">
         <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none"
           stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
@@ -6252,7 +6252,7 @@ pub fn render_moderation_portal_html(ib_uid: i64, ib_user: &str, error_message: 
   let nav_html = format!(
     r#"<div id="navigation">
         <a class="pro-home-display" href="https://{DOMAIN}/v1/profile/{ib_user}">:[[ :profile-home: ]]:</a>
-        <a class="war-room-display" href="https://{DOMAIN}/v1/warroom?ib_uid={ib_uid}&ib_user={ib_user}">:[[ :war-room: ]]:</a>
+        <a class="war-room-display" href="/v1/warroom?ib_uid={ib_uid}&ib_user={ib_user}">:[[ :war-room: ]]:</a>
     </div>"#,
     DOMAIN = crate::DOMAIN,
     ib_uid = ib_uid,
