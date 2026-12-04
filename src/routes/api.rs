@@ -105,7 +105,7 @@ pub async fn create_post(
             postid
           );
 
-          let stored_dm_message = match encode_dm_message_for_storage(&dm_message) {
+          let (stored_dm_message, server_key_version) = match encode_dm_message_for_storage_with_version(&dm_message) {
             Ok(value) => value,
             Err(err) => {
               eprintln!(
@@ -120,11 +120,12 @@ pub async fn create_post(
           };
 
           if let Err(err) = sqlx::query(
-            "INSERT INTO dm (sender_uid, recipient_uid, message) VALUES (?, ?, ?)",
+            "INSERT INTO dm (sender_uid, recipient_uid, message, server_key_version) VALUES (?, ?, ?, ?)",
           )
           .bind(session_uid)
           .bind(target_uid)
           .bind(stored_dm_message)
+          .bind(server_key_version as i16)
           .execute(&state.db_pool)
           .await
           {
@@ -295,7 +296,7 @@ pub async fn create_poll(
         postid
       );
 
-      let stored_dm_message = match encode_dm_message_for_storage(&dm_message) {
+      let (stored_dm_message, server_key_version) = match encode_dm_message_for_storage_with_version(&dm_message) {
         Ok(value) => value,
         Err(err) => {
           eprintln!(
@@ -310,11 +311,12 @@ pub async fn create_poll(
       };
 
       if let Err(err) = sqlx::query(
-        "INSERT INTO dm (sender_uid, recipient_uid, message) VALUES (?, ?, ?)",
+        "INSERT INTO dm (sender_uid, recipient_uid, message, server_key_version) VALUES (?, ?, ?, ?)",
       )
       .bind(session_uid)
       .bind(target_uid)
       .bind(stored_dm_message)
+      .bind(server_key_version as i16)
       .execute(&state.db_pool)
       .await
       {
@@ -455,14 +457,15 @@ pub async fn create_reply(
           payload.pid
         );
 
-        match encode_dm_message_for_storage(&dm_message) {
-          Ok(stored_dm_message) => {
+        match encode_dm_message_for_storage_with_version(&dm_message) {
+          Ok((stored_dm_message, server_key_version)) => {
             if let Err(err) = sqlx::query(
-              "INSERT INTO dm (sender_uid, recipient_uid, message) VALUES (?, ?, ?)",
+              "INSERT INTO dm (sender_uid, recipient_uid, message, server_key_version) VALUES (?, ?, ?, ?)",
             )
             .bind(session_uid)
             .bind(target_uid)
             .bind(stored_dm_message)
+            .bind(server_key_version as i16)
             .execute(&state.db_pool)
             .await
             {
@@ -2505,7 +2508,7 @@ pub async fn send_direct_message(
     });
   }
 
-  let stored_message = match encode_dm_message_for_storage(message) {
+  let (stored_message, server_key_version) = match encode_dm_message_for_storage_with_version(message) {
     Ok(em) => em,
     Err(e) => return HttpResponse::InternalServerError().json(DMSendResponse {
         success: false,
@@ -2514,11 +2517,12 @@ pub async fn send_direct_message(
   };
 
   let insert_result = sqlx::query(
-    "INSERT INTO dm (sender_uid, recipient_uid, message) VALUES (?, ?, ?)",
+    "INSERT INTO dm (sender_uid, recipient_uid, message, server_key_version) VALUES (?, ?, ?, ?)",
   )
   .bind(session_uid)
   .bind(target_uid)
   .bind(stored_message)
+  .bind(server_key_version as i16)
   .execute(&state.db_pool)
   .await;
 
@@ -3357,17 +3361,18 @@ pub async fn send_project_invite(
     }
 
     let invite_message = format!("I have invited you to collaborate on my project: **{}**. \n\n:[[ :project-invite: {} ]]:", project.project, project.id);
-    let encrypted_message = match encode_dm_message_for_storage(&invite_message) {
+    let (encrypted_message, server_key_version) = match encode_dm_message_for_storage_with_version(&invite_message) {
         Ok(m) => m,
         Err(_) => return HttpResponse::InternalServerError().json(PostResponse { success: false, message: "Encryption failed".to_string(), postid: None }),
     };
 
     let result = sqlx::query(
-        "INSERT INTO dm (sender_uid, recipient_uid, message) VALUES (?, ?, ?)"
+        "INSERT INTO dm (sender_uid, recipient_uid, message, server_key_version) VALUES (?, ?, ?, ?)"
     )
     .bind(session_uid)
     .bind(target_uid)
     .bind(&encrypted_message)
+    .bind(server_key_version as i16)
     .execute(&state.db_pool)
     .await;
 
@@ -3484,17 +3489,18 @@ pub async fn send_project_dm(
         return HttpResponse::Forbidden().json(DMSendResponse { success: false, message: "Not a reinforcement".to_string() });
     }
 
-    let encrypted_message = match encode_dm_message_for_storage(&req.message) {
+    let (encrypted_message, server_key_version) = match encode_dm_message_for_storage_with_version(&req.message) {
         Ok(m) => m,
         Err(_) => return HttpResponse::InternalServerError().json(DMSendResponse { success: false, message: "Encryption failed".to_string() }),
     };
 
     let result = sqlx::query(
-        "INSERT INTO project_dm (project_id, sender_uid, message) VALUES (?, ?, ?)"
+        "INSERT INTO project_dm (project_id, sender_uid, message, server_key_version) VALUES (?, ?, ?, ?)"
     )
     .bind(req.project_id)
     .bind(session_uid)
     .bind(&encrypted_message)
+    .bind(server_key_version as i16)
     .execute(&state.db_pool)
     .await;
 
@@ -3515,14 +3521,15 @@ pub async fn send_project_dm(
             }
             
             let notification_msg = format!("*[Sent a message in project **{}**]*\n\n[Open Project Chat](https://{}/v1/inbox?project_id={})", project.project, crate::DOMAIN, project.id);
-            if let Ok(encrypted_notification) = encode_dm_message_for_storage(&notification_msg) {
+            if let Ok((encrypted_notification, notif_key_version)) = encode_dm_message_for_storage_with_version(&notification_msg) {
                 for recipient_uid in recipients {
                     let _ = sqlx::query(
-                        "INSERT INTO dm (sender_uid, recipient_uid, message, created_at) VALUES (?, ?, ?, NOW())"
+                        "INSERT INTO dm (sender_uid, recipient_uid, message, server_key_version, created_at) VALUES (?, ?, ?, ?, NOW())"
                     )
                     .bind(session_uid)
                     .bind(recipient_uid)
                     .bind(&encrypted_notification)
+                    .bind(notif_key_version as i16)
                     .execute(&state.db_pool)
                     .await;
                     

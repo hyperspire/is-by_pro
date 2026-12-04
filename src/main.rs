@@ -47,6 +47,7 @@ use is_by_pro::{
   AD_ADMIN_UID,
   AD_ADMIN_USER,
   AES256_KEY_ENV,
+  MLKEM_AT_REST_ENV,
   VAPID_ENV,
 };
 
@@ -66,8 +67,8 @@ pub mod auth;
 pub use auth::*;
 pub mod paypal;
 pub use paypal::*;
-pub mod crypto;
-pub use crypto::*;
+pub use is_by_pro::crypto;
+pub use is_by_pro::crypto::*;
 pub mod utils;
 pub use utils::*;
 pub mod render;
@@ -76,8 +77,6 @@ pub mod routes;
 pub use routes::api::*;
 pub use routes::sse::*;
 pub use routes::pages::*;
-
-static AES256_KEY: std::sync::OnceLock<[u8; 32]> = std::sync::OnceLock::new();
 
 #[actix_web::main]
 async fn main() -> std::io::Result<()> {
@@ -91,17 +90,15 @@ async fn main() -> std::io::Result<()> {
   let _ = dotenvy::from_path(GITHUB_CLIENT_SECRET_ENV);
   let _ = dotenvy::from_path(MYSQL_ENV);
   let _ = dotenvy::from_path(PAYPAL_ENV);
+  let _ = dotenvy::from_path(MLKEM_AT_REST_ENV);
   let _ = dotenvy::from_path(AES256_KEY_ENV);
   let _ = dotenvy::from_path(VAPID_ENV);
 
-  let key_str = std::env::var("AES256_KEY").expect("Missing AES256_KEY in environment file or shell");
-  let mut key_bytes = [0u8; 32];
-  let bytes = key_str.as_bytes();
-  if bytes.len() != 32 {
-      panic!("AES256_KEY must be exactly 32 bytes long. Provided key was {} bytes.", bytes.len());
+  init_server_mlkem_keys_from_env()
+    .expect("Failed to initialize server ML-KEM-768 at-rest keys");
+  if let Err(err) = init_legacy_aes256_from_env() {
+    panic!("Invalid legacy AES256_KEY: {}", err);
   }
-  key_bytes.copy_from_slice(bytes);
-  AES256_KEY.set(key_bytes).expect("Failed to set AES256_KEY");
 
   let db_pool = create_db_pool()
     .await

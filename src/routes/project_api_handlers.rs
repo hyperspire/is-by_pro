@@ -37,17 +37,18 @@ pub async fn send_project_invite(
     }
 
     let invite_message = format!("I have invited you to collaborate on my project: **{}**. \n\n:[[ :project-invite: {} ]]:", project.project, project.id);
-    let encrypted_message = match encode_dm_message_for_storage(&invite_message) {
+    let (encrypted_message, server_key_version) = match encode_dm_message_for_storage_with_version(&invite_message) {
         Ok(m) => m,
         Err(_) => return HttpResponse::InternalServerError().json(PostResponse { success: false, message: "Encryption failed".to_string(), postid: None }),
     };
 
     let result = sqlx::query(
-        "INSERT INTO dm (sender_uid, recipient_uid, message) VALUES (?, ?, ?)"
+        "INSERT INTO dm (sender_uid, recipient_uid, message, server_key_version) VALUES (?, ?, ?, ?)"
     )
     .bind(session_uid)
     .bind(target_uid)
     .bind(&encrypted_message)
+    .bind(server_key_version as i16)
     .execute(&state.db_pool)
     .await;
 
@@ -122,17 +123,18 @@ pub async fn send_project_dm(
         return HttpResponse::Forbidden().json(DMSendResponse { success: false, message: "Not a reinforcement".to_string() });
     }
 
-    let encrypted_message = match encode_dm_message_for_storage(&req.message) {
+    let (encrypted_message, server_key_version) = match encode_dm_message_for_storage_with_version(&req.message) {
         Ok(m) => m,
         Err(_) => return HttpResponse::InternalServerError().json(DMSendResponse { success: false, message: "Encryption failed".to_string() }),
     };
 
     let result = sqlx::query(
-        "INSERT INTO project_dm (project_id, sender_uid, message) VALUES (?, ?, ?)"
+        "INSERT INTO project_dm (project_id, sender_uid, message, server_key_version) VALUES (?, ?, ?, ?)"
     )
     .bind(req.project_id)
     .bind(session_uid)
     .bind(&encrypted_message)
+    .bind(server_key_version as i16)
     .execute(&state.db_pool)
     .await;
 

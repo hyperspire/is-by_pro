@@ -8,4 +8,5 @@ pub const COPYRIGHT: &str = ":[[ :2026: HyperSpire-Foundation: ]]:";
 pub const AD_ADMIN_UID: i64 = 138945726;
 pub const AD_ADMIN_USER: &str = "QWOD";
 pub const AES256_KEY_ENV: &str = ".env/AES256_KEY.env";
+pub const MLKEM_AT_REST_ENV: &str = ".env/MLKEM_AT_REST.env";
 pub const VAPID_ENV: &str = ".env/VAPID.env";

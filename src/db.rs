@@ -71,6 +71,44 @@ pub async fn create_db_pool() -> Result<MySqlPool, sqlx::Error> {
     .connect_with(server_options.database(&mysql_database))
     .await
 }
+async fn column_exists(pool: &MySqlPool, table: &str, column: &str) -> Result<bool, sqlx::Error> {
+  let count = sqlx::query_scalar::<_, i64>(
+    "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?",
+  )
+  .bind(table)
+  .bind(column)
+  .fetch_one(pool)
+  .await?;
+  Ok(count > 0)
+}
+
+async fn index_exists(pool: &MySqlPool, table: &str, index: &str) -> Result<bool, sqlx::Error> {
+  let count = sqlx::query_scalar::<_, i64>(
+    "SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = ?",
+  )
+  .bind(table)
+  .bind(index)
+  .fetch_one(pool)
+  .await?;
+  Ok(count > 0)
+}
+
+async fn ensure_mediumblob_column(pool: &MySqlPool, table: &str, column: &str) -> Result<(), sqlx::Error> {
+  let data_type = sqlx::query_scalar::<_, String>(
+    "SELECT LOWER(DATA_TYPE) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ? LIMIT 1",
+  )
+  .bind(table)
+  .bind(column)
+  .fetch_optional(pool)
+  .await?;
+
+  if data_type.as_deref() != Some("mediumblob") {
+    let sql = format!("ALTER TABLE {} MODIFY COLUMN {} MEDIUMBLOB NOT NULL", table, column);
+    sqlx::query(&sql).execute(pool).await?;
+  }
+  Ok(())
+}
+
 pub async fn ensure_database_schema(pool: &MySqlPool) -> Result<(), sqlx::Error> {
   sqlx::query(
     "CREATE TABLE IF NOT EXISTS user (ib_uid VARCHAR(64) PRIMARY KEY, username VARCHAR(255) NOT NULL, followers TEXT NOT NULL, total_acknowledgments BIGINT NOT NULL DEFAULT 0)",
@@ -142,19 +180,30 @@ pub async fn ensure_database_schema(pool: &MySqlPool) -> Result<(), sqlx::Error>
     .await;
 
   sqlx::query(
-    "CREATE TABLE IF NOT EXISTS dm (id BIGINT PRIMARY KEY AUTO_INCREMENT, sender_uid BIGINT NOT NULL, recipient_uid BIGINT NOT NULL, message TEXT NOT NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, read_at TIMESTAMP NULL DEFAULT NULL, INDEX idx_dm_recipient_read (recipient_uid, read_at), INDEX idx_dm_pair_time (sender_uid, recipient_uid, created_at))",
+    "CREATE TABLE IF NOT EXISTS dm (id BIGINT PRIMARY KEY AUTO_INCREMENT, sender_uid BIGINT NOT NULL, recipient_uid BIGINT NOT NULL, message MEDIUMBLOB NOT NULL, encryption_version TINYINT NOT NULL DEFAULT 1, server_key_version SMALLINT NOT NULL DEFAULT 1, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, read_at TIMESTAMP NULL DEFAULT NULL, INDEX idx_dm_recipient_read (recipient_uid, read_at), INDEX idx_dm_pair_time (sender_uid, recipient_uid, created_at), INDEX idx_dm_key_rotation (server_key_version, encryption_version))",
   )
   .execute(pool)
   .await?;
+
+  ensure_mediumblob_column(pool, "dm", "message").await?;
+  if !column_exists(pool, "dm", "encryption_version").await? {
+    sqlx::query("ALTER TABLE dm ADD COLUMN encryption_version TINYINT NOT NULL DEFAULT 1")
+      .execute(pool)
+      .await?;
+  }
+  if !column_exists(pool, "dm", "server_key_version").await? {
+    sqlx::query("ALTER TABLE dm ADD COLUMN server_key_version SMALLINT NOT NULL DEFAULT 1")
+      .execute(pool)
+      .await?;
+  }
+  if !index_exists(pool, "dm", "idx_dm_key_rotation").await? {
+    sqlx::query("ALTER TABLE dm ADD INDEX idx_dm_key_rotation (server_key_version, encryption_version)")
+      .execute(pool)
+      .await?;
+  }
 
   sqlx::query(
     "CREATE TABLE IF NOT EXISTS post_tag (id BIGINT PRIMARY KEY AUTO_INCREMENT, postid VARCHAR(64) NOT NULL, tag VARCHAR(64) NOT NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE KEY uniq_post_tag (postid, tag), INDEX idx_post_tag_created (created_at), INDEX idx_post_tag_tag (tag), INDEX idx_post_tag_postid (postid))",
-  )
-  .execute(pool)
-  .await?;
-
-  sqlx::query(
-    "CREATE TABLE IF NOT EXISTS dm (id BIGINT PRIMARY KEY AUTO_INCREMENT, sender_uid BIGINT NOT NULL, recipient_uid BIGINT NOT NULL, message VARBINARY(1280) NOT NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, read_at TIMESTAMP NULL DEFAULT NULL, INDEX idx_dm_recipient_read (recipient_uid, read_at), INDEX idx_dm_pair_time (sender_uid, recipient_uid, created_at))",
   )
   .execute(pool)
   .await?;
@@ -166,7 +215,31 @@ pub async fn ensure_database_schema(pool: &MySqlPool) -> Result<(), sqlx::Error>
   .await?;
 
   sqlx::query(
-    "CREATE TABLE IF NOT EXISTS project_dm (id BIGINT PRIMARY KEY AUTO_INCREMENT, project_id BIGINT NOT NULL, sender_uid BIGINT NOT NULL, message VARBINARY(1280) NOT NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, INDEX idx_project_dm_time (project_id, created_at))",
+    "CREATE TABLE IF NOT EXISTS project_dm (id BIGINT PRIMARY KEY AUTO_INCREMENT, project_id BIGINT NOT NULL, sender_uid BIGINT NOT NULL, message MEDIUMBLOB NOT NULL, encryption_version TINYINT NOT NULL DEFAULT 1, server_key_version SMALLINT NOT NULL DEFAULT 1, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, INDEX idx_project_dm_time (project_id, created_at))",
+  )
+  .execute(pool)
+  .await?;
+
+  ensure_mediumblob_column(pool, "project_dm", "message").await?;
+  if !column_exists(pool, "project_dm", "encryption_version").await? {
+    sqlx::query("ALTER TABLE project_dm ADD COLUMN encryption_version TINYINT NOT NULL DEFAULT 1")
+      .execute(pool)
+      .await?;
+  }
+  if !column_exists(pool, "project_dm", "server_key_version").await? {
+    sqlx::query("ALTER TABLE project_dm ADD COLUMN server_key_version SMALLINT NOT NULL DEFAULT 1")
+      .execute(pool)
+      .await?;
+  }
+
+  sqlx::query(
+    "CREATE TABLE IF NOT EXISTS project_dm_keys (message_id BIGINT NOT NULL, recipient_uid BIGINT NOT NULL, key_id BIGINT NOT NULL, kem_ciphertext VARBINARY(1088) NOT NULL, wrapped_cek VARBINARY(48) NOT NULL, PRIMARY KEY (message_id, recipient_uid), INDEX idx_project_dm_keys_recipient (recipient_uid))",
+  )
+  .execute(pool)
+  .await?;
+
+  sqlx::query(
+    "CREATE TABLE IF NOT EXISTS user_pq_keys (id BIGINT PRIMARY KEY AUTO_INCREMENT, ib_uid BIGINT NOT NULL, algorithm VARCHAR(32) NOT NULL DEFAULT 'ML-KEM-768', public_key VARBINARY(1184) NOT NULL, encrypted_private_key MEDIUMBLOB NULL, kdf_salt VARBINARY(32) NULL, kdf_params VARCHAR(128) NULL, private_key_nonce VARBINARY(12) NULL, is_active BOOLEAN NOT NULL DEFAULT TRUE, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, revoked_at TIMESTAMP NULL DEFAULT NULL, INDEX idx_user_pq_keys_uid_active (ib_uid, is_active))",
   )
   .execute(pool)
   .await?;
