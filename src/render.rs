@@ -5570,7 +5570,7 @@ fn extract_is_by_info(url: &str) -> Option<String> {
         
         return Some(format!(
             r#"<div class="isby-preview-wrapper" style="width:100%; margin: 10px 0;">
-                <iframe id="{}" src="https://is-by.pro/v1/embedpost?{}" style="width: 100%; border: 1px solid #3F3F3F; border-radius: 8px; min-height: 250px; max-height: 500px; overflow-y: auto;" scrolling="yes"></iframe>
+                <iframe id="{}" src="/v1/embedpost?{}" style="width: 100%; border: 1px solid #3F3F3F; border-radius: 8px; min-height: 250px; max-height: 500px; overflow-y: auto;" scrolling="yes"></iframe>
             </div>"#,
             id, escape_html(query_string)
         ));

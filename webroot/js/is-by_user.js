@@ -615,7 +615,11 @@ async function loadDMThread(targetUser) {
     }
 
     if (!Array.isArray(data.messages) || data.messages.length === 0) {
-      dmThread.innerHTML = '<p><em>:[[ :no-direct-messages: ]]:</em></p>';
+      const emptySig = JSON.stringify({ targetUser, projectId, empty: true });
+      if (dmThread.dataset.threadSig !== emptySig) {
+        dmThread.dataset.threadSig = emptySig;
+        dmThread.innerHTML = '<p><em>:[[ :no-direct-messages: ]]:</em></p>';
+      }
       await updateUnreadDMCount();
     } else {
       const hasE2ee = data.messages.some((m) => m.encryption_version === 2);
@@ -631,71 +635,82 @@ async function loadDMThread(targetUser) {
         }
       }
 
-      let hasLockedMessage = false;
-      dmThread.innerHTML = data.messages.map((message) => {
-        const senderClass = message.is_mine ? 'dm-message dm-message-mine' : 'dm-message dm-message-theirs';
-        const readReceipt = (message.is_mine && message.is_read) ? '<span class="read-receipt">✓✓</span>' : '';
-        let bodyHtml = message.message;
+      const threadSig = JSON.stringify({
+        targetUser,
+        projectId,
+        unlocked: Boolean(myKey && wasm),
+        msgs: data.messages.map((m) => [m.id, m.is_read, m.encryption_version]),
+      });
 
-        if (message.encryption_version === 2) {
-          if (myKey && wasm) {
-            try {
-              let plaintext = '';
-              if (projectId && message.e2ee_ciphertext_b64 && message.e2ee_nonce_b64 && message.e2ee_kem_ciphertext_b64 && message.e2ee_wrapped_cek_b64) {
-                plaintext = wasm.decrypt_project_dm_envelope(
-                  message.e2ee_ciphertext_b64,
-                  message.e2ee_nonce_b64,
-                  message.e2ee_kem_ciphertext_b64,
-                  message.e2ee_wrapped_cek_b64,
-                  ibUID,
-                  message.e2ee_key_id || myKey.key_id,
-                  myKey.private_seed_b64
-                );
-              } else if (message.e2ee_envelope) {
-                plaintext = wasm.decrypt_dm_envelope(
-                  message.e2ee_envelope,
-                  myKey.private_seed_b64,
-                  Boolean(message.is_mine)
-                );
-              } else {
-                plaintext = '[Encrypted message unavailable]';
+      if (dmThread.dataset.threadSig !== threadSig) {
+        let hasLockedMessage = false;
+        dmThread.innerHTML = data.messages.map((message) => {
+          const senderClass = message.is_mine ? 'dm-message dm-message-mine' : 'dm-message dm-message-theirs';
+          const readReceipt = (message.is_mine && message.is_read) ? '<span class="read-receipt">✓✓</span>' : '';
+          let bodyHtml = message.message;
+
+          if (message.encryption_version === 2) {
+            if (myKey && wasm) {
+              try {
+                let plaintext = '';
+                if (projectId && message.e2ee_ciphertext_b64 && message.e2ee_nonce_b64 && message.e2ee_kem_ciphertext_b64 && message.e2ee_wrapped_cek_b64) {
+                  plaintext = wasm.decrypt_project_dm_envelope(
+                    message.e2ee_ciphertext_b64,
+                    message.e2ee_nonce_b64,
+                    message.e2ee_kem_ciphertext_b64,
+                    message.e2ee_wrapped_cek_b64,
+                    ibUID,
+                    message.e2ee_key_id || myKey.key_id,
+                    myKey.private_seed_b64
+                  );
+                } else if (message.e2ee_envelope) {
+                  plaintext = wasm.decrypt_dm_envelope(
+                    message.e2ee_envelope,
+                    myKey.private_seed_b64,
+                    Boolean(message.is_mine)
+                  );
+                } else {
+                  plaintext = '[Encrypted message unavailable]';
+                }
+                bodyHtml = renderSafeDMText(plaintext);
+              } catch (decErr) {
+                console.error('e2ee-decrypt-error:', decErr);
+                bodyHtml = '<em>[Unable to decrypt E2EE message with current key]</em>';
               }
-              bodyHtml = renderSafeDMText(plaintext);
-            } catch (decErr) {
-              console.error('e2ee-decrypt-error:', decErr);
-              bodyHtml = '<em>[Unable to decrypt E2EE message with current key]</em>';
+            } else {
+              hasLockedMessage = true;
+              bodyHtml = '<em>[Encrypted E2EE message — unlock your passphrase to read]</em>';
             }
-          } else {
-            hasLockedMessage = true;
-            bodyHtml = '<em>[Encrypted E2EE message — unlock your passphrase to read]</em>';
           }
-        }
 
-        return `
-          <div class="${senderClass}">
-            <p class="dm-message-meta"><strong>${escapeHTML(message.sender_user)}</strong> <span>${escapeHTML(message.timestamp)}</span> ${readReceipt}</p>
-            <div class="dm-message-body" style="word-wrap: break-word;">${bodyHtml}</div>
-          </div>`;
-      }).join('');
+          return `
+            <div class="${senderClass}">
+              <p class="dm-message-meta"><strong>${escapeHTML(message.sender_user)}</strong> <span>${escapeHTML(message.timestamp)}</span> ${readReceipt}</p>
+              <div class="dm-message-body" style="word-wrap: break-word;">${bodyHtml}</div>
+            </div>`;
+        }).join('');
 
-      if (hasLockedMessage) {
-        const dmStatus = document.getElementById('dm-message-status');
-        if (dmStatus && !dmStatus.querySelector('#e2ee-unlock-btn')) {
-          dmStatus.innerHTML = '<button type="button" id="e2ee-unlock-btn" style="cursor:pointer;">Unlock Post-Quantum DMs</button>';
-          const unlockBtn = document.getElementById('e2ee-unlock-btn');
-          if (unlockBtn) {
-            unlockBtn.addEventListener('click', async () => {
-              const unlocked = await ensureLocalE2eeKey({ interactive: true });
-              if (unlocked) {
-                dmStatus.textContent = '';
-                await loadDMThread(targetUser);
-              }
-            });
+        dmThread.dataset.threadSig = threadSig;
+        dmThread.scrollTop = dmThread.scrollHeight;
+
+        if (hasLockedMessage) {
+          const dmStatus = document.getElementById('dm-message-status');
+          if (dmStatus && !dmStatus.querySelector('#e2ee-unlock-btn')) {
+            dmStatus.innerHTML = '<button type="button" id="e2ee-unlock-btn" style="cursor:pointer;">Unlock Post-Quantum DMs</button>';
+            const unlockBtn = document.getElementById('e2ee-unlock-btn');
+            if (unlockBtn) {
+              unlockBtn.addEventListener('click', async () => {
+                const unlocked = await ensureLocalE2eeKey({ interactive: true });
+                if (unlocked) {
+                  dmStatus.textContent = '';
+                  await loadDMThread(targetUser);
+                }
+              });
+            }
           }
         }
       }
 
-      dmThread.scrollTop = dmThread.scrollHeight;
       await updateUnreadDMCount();
     }
 
@@ -1948,18 +1963,76 @@ async function saveLocalPqKey(uid, record) {
   });
 }
 
+function renderDmUrlPreview(url, labelText) {
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch (_e) {
+    return escapeHTML(labelText || url);
+  }
+
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return escapeHTML(labelText || url);
+  }
+
+  const host = parsed.hostname.toLowerCase();
+  if ((host === 'is-by.pro' || host === 'www.is-by.pro') && parsed.pathname === '/v1/showpost' && parsed.search.length > 1) {
+    const queryString = parsed.search.slice(1);
+    return `<div class="isby-preview-wrapper" style="width:100%; margin: 10px 0;"><iframe src="/v1/embedpost?${escapeHTML(queryString)}" style="width: 100%; border: 1px solid #3F3F3F; border-radius: 8px; min-height: 250px; max-height: 500px; overflow-y: auto;" scrolling="yes"></iframe></div>`;
+  }
+
+  const ytMatch = url.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/shorts\/)([\w-]{11})/);
+  if (ytMatch) {
+    const videoId = ytMatch[1];
+    return `<span class="youtube-rich-preview generic-link-preview-card" data-url="${escapeHTML(url)}" style="margin: 10px 0; display: flex; flex-direction: column;"><span style="width:100%; position: relative; overflow: hidden; padding-bottom: 56.25%; height: 0; display: block;"><iframe src="https://www.youtube-nocookie.com/embed/${escapeHTML(videoId)}" title="YouTube video player" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen width="100%" height="100%" style="border:0; position:absolute; top:0; left:0; width:100%; height:100%;"></iframe></span><span class="youtube-meta-container generic-link-preview-content" style="display: none;"></span></span>`;
+  }
+
+  if (host === 'github.com') {
+    const parts = parsed.pathname.split('/').filter(Boolean);
+    if (parts.length === 2) {
+      return `<span class="github-repo-card" data-repo="${escapeHTML(parts[0] + '/' + parts[1])}"></span>`;
+    }
+  }
+
+  const labelHtml = escapeHTML(labelText || url);
+  const escapedUrl = escapeHTML(url);
+  return `<a href="${escapedUrl}" target="_blank" rel="noopener noreferrer">${labelHtml}</a><span class="generic-link-preview" data-url="${escapedUrl}"></span>`;
+}
+
+function renderSafePlainSegment(text) {
+  let html = escapeHTML(text);
+  html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  html = html.replace(/\n/g, '<br>');
+  return html;
+}
+
 function renderSafeDMText(plaintext) {
-  let safe = escapeHTML(plaintext);
-  safe = safe.replace(/\[([^\]]+)\]\((https?:\/\/[^\s<)]+)\)/g, (_m, label, url) => {
-    return `<a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`;
-  });
-  safe = safe.replace(/(^|[\s(>])(https?:\/\/[^\s<]+)/g, (m, prefix, url) => {
-    if (prefix.endsWith('"') || prefix.endsWith('>')) return m;
-    return `${prefix}<a href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>`;
-  });
-  safe = safe.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-  safe = safe.replace(/\n/g, '<br>');
-  return safe;
+  const tokenRegex = /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<]+)/g;
+  let result = '';
+  let lastIndex = 0;
+  let match;
+
+  while ((match = tokenRegex.exec(plaintext)) !== null) {
+    if (match.index > lastIndex) {
+      result += renderSafePlainSegment(plaintext.slice(lastIndex, match.index));
+    }
+
+    if (match[1] && match[2]) {
+      result += renderDmUrlPreview(match[2], match[1]);
+    } else if (match[3]) {
+      const rawUrl = match[3];
+      const trimmedUrl = rawUrl.replace(/[.,!?;:)]+$/, '');
+      const trailing = rawUrl.slice(trimmedUrl.length);
+      result += renderDmUrlPreview(trimmedUrl, null) + renderSafePlainSegment(trailing);
+    }
+    lastIndex = tokenRegex.lastIndex;
+  }
+
+  if (lastIndex < plaintext.length) {
+    result += renderSafePlainSegment(plaintext.slice(lastIndex));
+  }
+
+  return result;
 }
 
 function showE2eePassphraseModal(mode, serverKeyInfo) {
