@@ -27,6 +27,7 @@ function attachEventListeners() {
     attachSSEListener,
     attachGlobalPushInitializer,
     attachRichPreviewsEventListener,
+    attachE2EEKeyInitializer,
   ];
 
   listeners.forEach((setup) => {
@@ -361,14 +362,81 @@ function attachDirectMessageEventListeners() {
     }
 
     let action = dmForm.action;
-    let payload = { target_user: targetUser, message: message };
-
-    if (projectId) {
-      action = '/v1/project/dm/send';
-      payload = { project_id: parseInt(projectId, 10), message: message };
-    }
+    let payload = null;
 
     try {
+      const myKey = await ensureLocalE2eeKey({ interactive: true });
+      if (!myKey) {
+        setDMStatus(dmStatus, false, 'Set up or unlock your post-quantum passphrase to send encrypted DMs.');
+        return;
+      }
+
+      const wasm = await getE2eeWasm();
+
+      if (projectId) {
+        const keysResp = await fetch(`/v1/keys/project/${encodeURIComponent(projectId)}`, {
+          method: 'GET',
+          headers: { 'Accept': 'application/json' },
+        });
+        const keysData = await keysResp.json();
+        if (!keysData.success || !Array.isArray(keysData.members)) {
+          setDMStatus(dmStatus, false, keysData.message || 'Failed to fetch project member keys');
+          return;
+        }
+
+        const activeRecipients = keysData.members
+          .filter((m) => m.has_key && m.key_id && m.public_key_b64)
+          .map((m) => ({
+            uid: m.uid,
+            key_id: m.key_id,
+            public_key_b64: m.public_key_b64,
+          }));
+
+        if (!activeRecipients.some((m) => m.uid === ibUID)) {
+          activeRecipients.push({
+            uid: ibUID,
+            key_id: myKey.key_id,
+            public_key_b64: myKey.public_key_b64,
+          });
+        }
+
+        const envelopeJson = wasm.encrypt_project_dm_envelope(message, JSON.stringify(activeRecipients));
+        const parsedEnv = JSON.parse(envelopeJson);
+        action = '/v1/project/dm/send';
+        payload = {
+          project_id: parseInt(projectId, 10),
+          e2ee_ciphertext_b64: parsedEnv.ciphertext,
+          e2ee_nonce_b64: parsedEnv.nonce,
+          e2ee_keys: parsedEnv.keys,
+        };
+      } else {
+        const recResp = await fetch(`/v1/keys/user/${encodeURIComponent(targetUser)}`, {
+          method: 'GET',
+          headers: { 'Accept': 'application/json' },
+        });
+        const recData = await recResp.json();
+        if (!recData.success) {
+          setDMStatus(dmStatus, false, recData.message || 'Failed to fetch recipient public key');
+          return;
+        }
+        if (!recData.has_key || !recData.key_id || !recData.public_key_b64) {
+          setDMStatus(dmStatus, false, `${targetUser} has not set up their post-quantum E2EE key yet.`);
+          return;
+        }
+
+        const e2eeEnvelope = wasm.encrypt_dm_envelope(
+          message,
+          recData.key_id,
+          recData.public_key_b64,
+          myKey.key_id,
+          myKey.public_key_b64
+        );
+        payload = {
+          target_user: targetUser,
+          e2ee_envelope: e2eeEnvelope,
+        };
+      }
+
       const response = await fetch(action, {
         method: dmForm.method,
         headers: {
@@ -550,15 +618,83 @@ async function loadDMThread(targetUser) {
       dmThread.innerHTML = '<p><em>:[[ :no-direct-messages: ]]:</em></p>';
       await updateUnreadDMCount();
     } else {
+      const hasE2ee = data.messages.some((m) => m.encryption_version === 2);
+      let myKey = null;
+      let wasm = null;
+      if (hasE2ee) {
+        myKey = await getLocalPqKey(ibUID);
+        if (!myKey && !window.__ibE2eePromptedOnce) {
+          myKey = await ensureLocalE2eeKey({ interactive: true, autoOnlyOnce: true });
+        }
+        if (myKey) {
+          wasm = await getE2eeWasm();
+        }
+      }
+
+      let hasLockedMessage = false;
       dmThread.innerHTML = data.messages.map((message) => {
         const senderClass = message.is_mine ? 'dm-message dm-message-mine' : 'dm-message dm-message-theirs';
         const readReceipt = (message.is_mine && message.is_read) ? '<span class="read-receipt">✓✓</span>' : '';
+        let bodyHtml = message.message;
+
+        if (message.encryption_version === 2) {
+          if (myKey && wasm) {
+            try {
+              let plaintext = '';
+              if (projectId && message.e2ee_ciphertext_b64 && message.e2ee_nonce_b64 && message.e2ee_kem_ciphertext_b64 && message.e2ee_wrapped_cek_b64) {
+                plaintext = wasm.decrypt_project_dm_envelope(
+                  message.e2ee_ciphertext_b64,
+                  message.e2ee_nonce_b64,
+                  message.e2ee_kem_ciphertext_b64,
+                  message.e2ee_wrapped_cek_b64,
+                  ibUID,
+                  message.e2ee_key_id || myKey.key_id,
+                  myKey.private_seed_b64
+                );
+              } else if (message.e2ee_envelope) {
+                plaintext = wasm.decrypt_dm_envelope(
+                  message.e2ee_envelope,
+                  myKey.private_seed_b64,
+                  Boolean(message.is_mine)
+                );
+              } else {
+                plaintext = '[Encrypted message unavailable]';
+              }
+              bodyHtml = renderSafeDMText(plaintext);
+            } catch (decErr) {
+              console.error('e2ee-decrypt-error:', decErr);
+              bodyHtml = '<em>[Unable to decrypt E2EE message with current key]</em>';
+            }
+          } else {
+            hasLockedMessage = true;
+            bodyHtml = '<em>[Encrypted E2EE message — unlock your passphrase to read]</em>';
+          }
+        }
+
         return `
           <div class="${senderClass}">
             <p class="dm-message-meta"><strong>${escapeHTML(message.sender_user)}</strong> <span>${escapeHTML(message.timestamp)}</span> ${readReceipt}</p>
-            <div class="dm-message-body" style="word-wrap: break-word;">${message.message}</div>
+            <div class="dm-message-body" style="word-wrap: break-word;">${bodyHtml}</div>
           </div>`;
       }).join('');
+
+      if (hasLockedMessage) {
+        const dmStatus = document.getElementById('dm-message-status');
+        if (dmStatus && !dmStatus.querySelector('#e2ee-unlock-btn')) {
+          dmStatus.innerHTML = '<button type="button" id="e2ee-unlock-btn" style="cursor:pointer;">Unlock Post-Quantum DMs</button>';
+          const unlockBtn = document.getElementById('e2ee-unlock-btn');
+          if (unlockBtn) {
+            unlockBtn.addEventListener('click', async () => {
+              const unlocked = await ensureLocalE2eeKey({ interactive: true });
+              if (unlocked) {
+                dmStatus.textContent = '';
+                await loadDMThread(targetUser);
+              }
+            });
+          }
+        }
+      }
+
       dmThread.scrollTop = dmThread.scrollHeight;
       await updateUnreadDMCount();
     }
@@ -1752,3 +1888,253 @@ window.submitPollVote = async function(postid, optionIndex) {
     alert("An error occurred while voting.");
   }
 };
+
+// --- Post-Quantum E2EE Key Management & DM Helpers ---
+
+async function getE2eeWasm() {
+  if (window.__ibE2eeWasm) {
+    return window.__ibE2eeWasm;
+  }
+  const mod = await import('/wasm/is_by_e2ee_wasm.js');
+  await mod.default('/wasm/is_by_e2ee_wasm_bg.wasm');
+  window.__ibE2eeWasm = mod;
+  return mod;
+}
+
+function openE2eeKeyDB() {
+  return new Promise((resolve, reject) => {
+    const request = window.indexedDB.open('is_by_e2ee_keys', 1);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains('keys')) {
+        db.createObjectStore('keys', { keyPath: 'uid' });
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+async function getLocalPqKey(uid) {
+  if (!uid || Number.isNaN(uid) || !window.indexedDB) {
+    return null;
+  }
+  const db = await openE2eeKeyDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('keys', 'readonly');
+    const req = tx.objectStore('keys').get(Number(uid));
+    req.onsuccess = () => resolve(req.result || null);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function saveLocalPqKey(uid, record) {
+  const db = await openE2eeKeyDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('keys', 'readwrite');
+    const req = tx.objectStore('keys').put({ ...record, uid: Number(uid) });
+    req.onsuccess = () => resolve();
+    req.onerror = () => reject(req.error);
+  });
+}
+
+function renderSafeDMText(plaintext) {
+  let safe = escapeHTML(plaintext);
+  safe = safe.replace(/\[([^\]]+)\]\((https?:\/\/[^\s<)]+)\)/g, (_m, label, url) => {
+    return `<a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+  });
+  safe = safe.replace(/(^|[\s(>])(https?:\/\/[^\s<]+)/g, (m, prefix, url) => {
+    if (prefix.endsWith('"') || prefix.endsWith('>')) return m;
+    return `${prefix}<a href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>`;
+  });
+  safe = safe.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  safe = safe.replace(/\n/g, '<br>');
+  return safe;
+}
+
+function showE2eePassphraseModal(mode, serverKeyInfo) {
+  return new Promise((resolve) => {
+    const existing = document.getElementById('e2ee-key-modal');
+    if (existing) existing.remove();
+
+    const isSetup = mode === 'setup';
+    const modal = document.createElement('div');
+    modal.id = 'e2ee-key-modal';
+    modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.78);z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px;';
+
+    modal.innerHTML = `
+      <div style="background:#111;color:#eee;border:1px solid #444;border-radius:8px;max-width:440px;width:100%;padding:20px;font-family:inherit;">
+        <h3 style="margin-top:0;">${isSetup ? 'Set Up Post-Quantum DM Encryption' : 'Unlock Post-Quantum DM Key'}</h3>
+        <p style="font-size:0.9em;line-height:1.4;color:#ccc;">
+          ${isSetup
+            ? 'Create a recovery passphrase to protect your ML-KEM-768 private key backup. Your server never sees this passphrase or your unencrypted private key—if forgotten, old encrypted DMs cannot be recovered.'
+            : 'Enter your recovery passphrase to decrypt and restore your ML-KEM-768 DM key on this browser.'}
+        </p>
+        <form id="e2ee-passphrase-form">
+          <input type="password" id="e2ee-pass-input" placeholder="Recovery passphrase" required minlength="6"
+            style="width:100%;box-sizing:border-box;padding:8px;margin:8px 0;background:#1e1e1e;color:#fff;border:1px solid #555;border-radius:4px;">
+          ${isSetup ? `<input type="password" id="e2ee-pass-confirm" placeholder="Confirm passphrase" required minlength="6"
+            style="width:100%;box-sizing:border-box;padding:8px;margin:8px 0;background:#1e1e1e;color:#fff;border:1px solid #555;border-radius:4px;">` : ''}
+          <div id="e2ee-modal-error" style="color:#ff5555;font-size:0.85em;min-height:18px;margin-bottom:8px;"></div>
+          <div style="display:flex;gap:10px;justify-content:flex-end;">
+            <button type="button" id="e2ee-modal-cancel" style="padding:8px 14px;background:#333;color:#ddd;border:1px solid #555;border-radius:4px;cursor:pointer;">Later</button>
+            <button type="submit" id="e2ee-modal-submit" style="padding:8px 14px;background:#2a7;color:#fff;border:none;border-radius:4px;cursor:pointer;">${isSetup ? 'Generate & Save Keys' : 'Unlock Keys'}</button>
+          </div>
+        </form>
+      </div>
+    `;
+    document.body.appendChild(modal);
+
+    const form = modal.querySelector('#e2ee-passphrase-form');
+    const passInput = modal.querySelector('#e2ee-pass-input');
+    const confirmInput = modal.querySelector('#e2ee-pass-confirm');
+    const errNode = modal.querySelector('#e2ee-modal-error');
+    const cancelBtn = modal.querySelector('#e2ee-modal-cancel');
+    const submitBtn = modal.querySelector('#e2ee-modal-submit');
+
+    passInput.focus();
+
+    cancelBtn.addEventListener('click', () => {
+      modal.remove();
+      resolve(null);
+    });
+
+    form.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      errNode.textContent = '';
+      const pass = passInput.value;
+      if (isSetup && pass !== confirmInput.value) {
+        errNode.textContent = 'Passphrases do not match.';
+        return;
+      }
+
+      submitBtn.disabled = true;
+      submitBtn.textContent = isSetup ? 'Generating ML-KEM-768...' : 'Unlocking...';
+
+      try {
+        const wasm = await getE2eeWasm();
+        if (isSetup) {
+          const generatedJson = wasm.generate_keypair_with_backup(pass);
+          const generated = JSON.parse(generatedJson);
+          const resp = await fetch('/v1/keys/setup', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json',
+            },
+            body: JSON.stringify({
+              public_key_b64: generated.public_key_b64,
+              encrypted_private_key_b64: generated.encrypted_private_key_b64,
+              kdf_salt_b64: generated.kdf_salt_b64,
+              kdf_params: generated.kdf_params,
+              private_key_nonce_b64: generated.private_key_nonce_b64,
+            }),
+          });
+          const data = await resp.json();
+          if (!data.success || !data.key_id) {
+            throw new Error(data.message || 'Failed to save public key');
+          }
+          modal.remove();
+          resolve({
+            key_id: data.key_id,
+            public_key_b64: generated.public_key_b64,
+            private_seed_b64: generated.private_seed_b64,
+          });
+        } else {
+          const unwrappedJson = wasm.unwrap_private_key_backup(
+            pass,
+            serverKeyInfo.encrypted_private_key_b64,
+            serverKeyInfo.kdf_salt_b64,
+            serverKeyInfo.kdf_params,
+            serverKeyInfo.private_key_nonce_b64,
+            serverKeyInfo.public_key_b64
+          );
+          const unwrapped = JSON.parse(unwrappedJson);
+          modal.remove();
+          resolve({
+            key_id: serverKeyInfo.key_id,
+            public_key_b64: unwrapped.public_key_b64,
+            private_seed_b64: unwrapped.private_seed_b64,
+          });
+        }
+      } catch (err) {
+        errNode.textContent = String(err.message || err);
+        submitBtn.disabled = false;
+        submitBtn.textContent = isSetup ? 'Generate & Save Keys' : 'Unlock Keys';
+      }
+    });
+  });
+}
+
+async function ensureLocalE2eeKey(options = {}) {
+  const { interactive = false, autoOnlyOnce = false } = options;
+  if (window.__ibE2eeKeyInitPromise) {
+    return window.__ibE2eeKeyInitPromise;
+  }
+
+  const run = async () => {
+    let meResp;
+    try {
+      meResp = await fetch('/v1/keys/me', {
+        method: 'GET',
+        cache: 'no-store',
+        headers: { 'Accept': 'application/json' },
+      });
+    } catch (_e) {
+      return null;
+    }
+
+    if (meResp.status === 401 || !meResp.ok) {
+      return null;
+    }
+
+    const meData = await meResp.json();
+    if (!meData.success) {
+      return null;
+    }
+
+    const ibUID = getCurrentIBUID();
+    const uidKey = !Number.isNaN(ibUID) ? ibUID : 0;
+    const localKey = uidKey ? await getLocalPqKey(uidKey) : null;
+
+    if (meData.has_key && localKey && localKey.key_id === meData.key_id && localKey.private_seed_b64) {
+      return localKey;
+    }
+
+    if (!interactive) {
+      return null;
+    }
+    if (autoOnlyOnce && window.__ibE2eePromptedOnce) {
+      return null;
+    }
+    if (autoOnlyOnce) {
+      window.__ibE2eePromptedOnce = true;
+    }
+
+    const mode = meData.has_key ? 'unlock' : 'setup';
+    if (mode === 'unlock' && (!meData.encrypted_private_key_b64 || !meData.kdf_salt_b64 || !meData.private_key_nonce_b64)) {
+      return null;
+    }
+
+    const resolved = await showE2eePassphraseModal(mode, meData);
+    if (resolved && uidKey) {
+      await saveLocalPqKey(uidKey, resolved);
+    }
+    return resolved;
+  };
+
+  window.__ibE2eeKeyInitPromise = run().finally(() => {
+    window.__ibE2eeKeyInitPromise = null;
+  });
+  return window.__ibE2eeKeyInitPromise;
+}
+
+function attachE2EEKeyInitializer() {
+  const ibUID = getCurrentIBUID();
+  if (Number.isNaN(ibUID)) {
+    return;
+  }
+  ensureLocalE2eeKey({ interactive: true, autoOnlyOnce: true }).catch((err) => {
+    console.error('e2ee-key-init-error:', err);
+  });
+}

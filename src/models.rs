@@ -345,9 +345,21 @@ pub struct ProjectInviteAcceptRequest {
 }
 
 #[derive(Deserialize)]
+pub struct ProjectDMKeyUploadItem {
+  pub recipient_uid: i64,
+  pub key_id: i64,
+  pub kem_ciphertext_b64: String,
+  pub wrapped_cek_b64: String,
+}
+
+#[derive(Deserialize)]
 pub struct ProjectDMMessageRequest {
   pub project_id: i64,
+  #[serde(default)]
   pub message: String,
+  pub e2ee_ciphertext_b64: Option<String>,
+  pub e2ee_nonce_b64: Option<String>,
+  pub e2ee_keys: Option<Vec<ProjectDMKeyUploadItem>>,
 }
 
 #[derive(Deserialize)]
@@ -465,7 +477,78 @@ pub struct PushSubscriptionRow {
 #[derive(Deserialize)]
 pub struct DMMessageRequest {
   pub target_user: String,
+  #[serde(default)]
   pub message: String,
+  pub e2ee_envelope: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct KeySetupRequest {
+  pub public_key_b64: String,
+  pub encrypted_private_key_b64: String,
+  pub kdf_salt_b64: String,
+  pub kdf_params: String,
+  pub private_key_nonce_b64: String,
+}
+
+#[derive(Serialize)]
+pub struct MyKeyInfoResponse {
+  pub success: bool,
+  pub has_key: bool,
+  pub key_id: Option<i64>,
+  pub algorithm: Option<String>,
+  pub public_key_b64: Option<String>,
+  pub encrypted_private_key_b64: Option<String>,
+  pub kdf_salt_b64: Option<String>,
+  pub kdf_params: Option<String>,
+  pub private_key_nonce_b64: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct UserPublicKeyResponse {
+  pub success: bool,
+  pub has_key: bool,
+  pub uid: Option<i64>,
+  pub username: Option<String>,
+  pub key_id: Option<i64>,
+  pub algorithm: Option<String>,
+  pub public_key_b64: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct ProjectMemberKeyInfo {
+  pub uid: i64,
+  pub username: String,
+  pub has_key: bool,
+  pub key_id: Option<i64>,
+  pub public_key_b64: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct ProjectPublicKeysResponse {
+  pub success: bool,
+  pub project_id: i64,
+  pub members: Vec<ProjectMemberKeyInfo>,
+}
+
+#[derive(sqlx::FromRow)]
+pub struct UserPqKeyRow {
+  pub id: i64,
+  pub ib_uid: i64,
+  pub algorithm: String,
+  pub public_key: Vec<u8>,
+  pub encrypted_private_key: Option<Vec<u8>>,
+  pub kdf_salt: Option<Vec<u8>>,
+  pub kdf_params: Option<String>,
+  pub private_key_nonce: Option<Vec<u8>>,
+}
+
+#[derive(sqlx::FromRow)]
+pub struct ProjectDmKeyRow {
+  pub message_id: i64,
+  pub key_id: i64,
+  pub kem_ciphertext: Vec<u8>,
+  pub wrapped_cek: Vec<u8>,
 }
 
 #[derive(Deserialize)]
@@ -585,6 +668,7 @@ pub struct DMMessageRow {
   pub sender_username: String,
   pub recipient_username: String,
   pub message: Vec<u8>,
+  pub encryption_version: i8,
   pub created_at: String,
   pub read_at: Option<String>,
 }
@@ -605,6 +689,7 @@ pub struct ProjectDMMessageRow {
   pub sender_uid: i64,
   pub sender_username: String,
   pub message: Vec<u8>,
+  pub encryption_version: i8,
   pub created_at: String,
 }
 
@@ -649,6 +734,8 @@ pub struct DMMessageResponseItem {
   pub sender_user: String,
   pub recipient_user: String,
   pub message: String,
+  pub encryption_version: i8,
+  pub e2ee_envelope: Option<String>,
   pub timestamp: String,
   pub is_mine: bool,
   pub is_read: bool,
@@ -673,6 +760,12 @@ pub struct ProjectDMMessageResponseItem {
   pub id: i64,
   pub sender_user: String,
   pub message: String,
+  pub encryption_version: i8,
+  pub e2ee_ciphertext_b64: Option<String>,
+  pub e2ee_nonce_b64: Option<String>,
+  pub e2ee_key_id: Option<i64>,
+  pub e2ee_kem_ciphertext_b64: Option<String>,
+  pub e2ee_wrapped_cek_b64: Option<String>,
   pub timestamp: String,
   pub is_mine: bool,
 }

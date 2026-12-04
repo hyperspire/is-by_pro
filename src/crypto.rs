@@ -2,10 +2,11 @@ use aes_gcm::{
   aead::{generic_array::GenericArray, Aead, KeyInit, Payload},
   Aes256Gcm, Nonce,
 };
+use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use hkdf::Hkdf;
 use ml_kem::{
   kem::{Ciphertext, Decapsulate, Encapsulate},
-  DecapsulationKey, MlKem768, Seed,
+  DecapsulationKey, EncapsulationKey, MlKem768, Seed,
 };
 use rand::Rng;
 use sha2::Sha256;
@@ -13,6 +14,7 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 
 pub const AT_REST_MAGIC: &[u8; 4] = b"IBPQ";
+pub const MLKEM768_PUBLIC_KEY_LEN: usize = 1184;
 pub const MLKEM768_CIPHERTEXT_LEN: usize = 1088;
 pub const AT_REST_NONCE_LEN: usize = 12;
 pub const AT_REST_HEADER_LEN: usize = 4 + 2 + MLKEM768_CIPHERTEXT_LEN + AT_REST_NONCE_LEN;
@@ -259,9 +261,94 @@ pub fn decode_dm_message_from_storage(raw_message: &[u8]) -> Result<String, Stri
     .map_err(|_| "Failed to decode stored DM message as UTF-8".to_string())
 }
 
+pub fn decode_base64_exact(b64_str: &str, expected_len: usize, field: &str) -> Result<Vec<u8>, String> {
+  let bytes = B64
+    .decode(b64_str.trim())
+    .map_err(|_| format!("Invalid base64 in {}", field))?;
+  if bytes.len() != expected_len {
+    return Err(format!(
+      "{} must be {} bytes, got {}",
+      field,
+      expected_len,
+      bytes.len()
+    ));
+  }
+  Ok(bytes)
+}
+
+pub fn decode_base64_min(b64_str: &str, min_len: usize, field: &str) -> Result<Vec<u8>, String> {
+  let bytes = B64
+    .decode(b64_str.trim())
+    .map_err(|_| format!("Invalid base64 in {}", field))?;
+  if bytes.len() < min_len {
+    return Err(format!("{} is too short", field));
+  }
+  Ok(bytes)
+}
+
+pub fn validate_mlkem768_public_key(pub_bytes: &[u8]) -> Result<(), String> {
+  if pub_bytes.len() != MLKEM768_PUBLIC_KEY_LEN {
+    return Err(format!(
+      "ML-KEM-768 public key must be {} bytes, got {}",
+      MLKEM768_PUBLIC_KEY_LEN,
+      pub_bytes.len()
+    ));
+  }
+  let arr = ml_kem::array::Array::try_from(pub_bytes)
+    .map_err(|_| "Invalid ML-KEM-768 public key length".to_string())?;
+  EncapsulationKey::<MlKem768>::new(&arr)
+    .map_err(|_| "Invalid ML-KEM-768 public key encoding".to_string())?;
+  Ok(())
+}
+
+pub fn validate_e2ee_dm_envelope(envelope_json: &str) -> Result<(), String> {
+  let v: serde_json::Value =
+    serde_json::from_str(envelope_json).map_err(|_| "Invalid E2EE DM envelope JSON".to_string())?;
+
+  if v.get("v").and_then(|x| x.as_u64()) != Some(2) {
+    return Err("Unsupported E2EE envelope version".to_string());
+  }
+  if v.get("sender_key_id").and_then(|x| x.as_i64()).unwrap_or(0) <= 0
+    || v.get("recipient_key_id").and_then(|x| x.as_i64()).unwrap_or(0) <= 0
+  {
+    return Err("Invalid E2EE key IDs".to_string());
+  }
+
+  for (field, len) in [
+    ("kem_ct_recipient", MLKEM768_CIPHERTEXT_LEN),
+    ("kem_ct_sender", MLKEM768_CIPHERTEXT_LEN),
+    ("wrapped_cek_recipient", 48),
+    ("wrapped_cek_sender", 48),
+    ("nonce", 12),
+  ] {
+    let s = v
+      .get(field)
+      .and_then(|x| x.as_str())
+      .ok_or_else(|| format!("Missing E2EE field {}", field))?;
+    decode_base64_exact(s, len, field)?;
+  }
+
+  let ct = v
+    .get("ciphertext")
+    .and_then(|x| x.as_str())
+    .ok_or_else(|| "Missing E2EE field ciphertext".to_string())?;
+  decode_base64_min(ct, 16, "ciphertext")?;
+  Ok(())
+}
+
+pub fn wrap_e2ee_dm_for_storage(envelope_json: &str) -> Result<(Vec<u8>, u16), String> {
+  validate_e2ee_dm_envelope(envelope_json)?;
+  wrap_at_rest(envelope_json.as_bytes())
+}
+
+pub fn unwrap_e2ee_dm_from_storage(raw_message: &[u8]) -> Result<String, String> {
+  decode_dm_message_from_storage(raw_message)
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
+  use ml_kem::KeyExport;
 
   fn test_server_keys() -> ServerMlKemKeys {
     let dk1 = parse_mlkem_seed(&"11".repeat(64)).unwrap();
@@ -322,5 +409,42 @@ mod tests {
 
     let unwrapped = unwrap_at_rest_with_keys(&rotated_keys, &wrapped_v1).unwrap();
     assert_eq!(unwrapped, b"secret v1");
+  }
+
+  #[test]
+  fn test_e2ee_dm_envelope_validation() {
+    let dk = parse_mlkem_seed(&"33".repeat(64)).unwrap();
+    let ek_bytes = dk.encapsulation_key().to_bytes();
+    assert!(validate_mlkem768_public_key(ek_bytes.as_slice()).is_ok());
+    assert!(validate_mlkem768_public_key(&[0u8; 100]).is_err());
+
+    let valid_env = serde_json::json!({
+      "v": 2,
+      "alg": "ML-KEM-768+AES-256-GCM",
+      "sender_key_id": 1,
+      "recipient_key_id": 2,
+      "kem_ct_recipient": B64.encode(vec![1u8; MLKEM768_CIPHERTEXT_LEN]),
+      "wrapped_cek_recipient": B64.encode(vec![2u8; 48]),
+      "kem_ct_sender": B64.encode(vec![3u8; MLKEM768_CIPHERTEXT_LEN]),
+      "wrapped_cek_sender": B64.encode(vec![4u8; 48]),
+      "nonce": B64.encode(vec![5u8; 12]),
+      "ciphertext": B64.encode(vec![6u8; 24]),
+    })
+    .to_string();
+    assert!(validate_e2ee_dm_envelope(&valid_env).is_ok());
+
+    let bad_env = serde_json::json!({
+      "v": 2,
+      "sender_key_id": 1,
+      "recipient_key_id": 2,
+      "kem_ct_recipient": B64.encode(vec![1u8; 10]),
+      "wrapped_cek_recipient": B64.encode(vec![2u8; 48]),
+      "kem_ct_sender": B64.encode(vec![3u8; MLKEM768_CIPHERTEXT_LEN]),
+      "wrapped_cek_sender": B64.encode(vec![4u8; 48]),
+      "nonce": B64.encode(vec![5u8; 12]),
+      "ciphertext": B64.encode(vec![6u8; 24]),
+    })
+    .to_string();
+    assert!(validate_e2ee_dm_envelope(&bad_env).is_err());
   }
 }

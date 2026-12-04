@@ -7,3 +7,4 @@
 /.env
 /tmp
 /node_modules
+/e2ee-wasm/target

@@ -1,0 +1,15 @@
+{
+  "name": "is_by_e2ee_wasm",
+  "type": "module",
+  "version": "0.1.0",
+  "files": [
+    "is_by_e2ee_wasm_bg.wasm",
+    "is_by_e2ee_wasm.js",
+    "is_by_e2ee_wasm.d.ts"
+  ],
+  "main": "is_by_e2ee_wasm.js",
+  "types": "is_by_e2ee_wasm.d.ts",
+  "sideEffects": [
+    "./snippets/*"
+  ]
+}

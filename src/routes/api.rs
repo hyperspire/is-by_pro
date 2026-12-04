@@ -1,5 +1,6 @@
 use crate::{models::*, db::*, utils::*, auth::*, render::*, crypto::*, paypal::*};
 use actix_web::{get, post, web, HttpRequest, HttpResponse, Responder, Either, cookie::Cookie};
+use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use serde_json::{Value, json};
 use actix_multipart::Multipart;
 use tera::Context;
@@ -2470,8 +2471,13 @@ pub async fn send_direct_message(
 
   let target_user = payload.target_user.trim();
   let message = payload.message.trim();
+  let e2ee_envelope = payload
+    .e2ee_envelope
+    .as_deref()
+    .map(str::trim)
+    .filter(|s| !s.is_empty());
 
-  if target_user.is_empty() || message.is_empty() {
+  if target_user.is_empty() || (message.is_empty() && e2ee_envelope.is_none()) {
     return HttpResponse::BadRequest().json(DMSendResponse {
       success: false,
       message: "Target user and message are required".to_string(),
@@ -2508,20 +2514,35 @@ pub async fn send_direct_message(
     });
   }
 
-  let (stored_message, server_key_version) = match encode_dm_message_for_storage_with_version(message) {
-    Ok(em) => em,
-    Err(e) => return HttpResponse::InternalServerError().json(DMSendResponse {
-        success: false,
-        message: e,
-    }),
+  let is_e2ee = e2ee_envelope.is_some();
+  let (stored_message, encryption_version, server_key_version) = match e2ee_envelope {
+    Some(env_json) => match wrap_e2ee_dm_for_storage(env_json) {
+      Ok((blob, ver)) => (blob, 2i8, ver),
+      Err(e) => {
+        return HttpResponse::BadRequest().json(DMSendResponse {
+          success: false,
+          message: e,
+        });
+      }
+    },
+    None => match encode_dm_message_for_storage_with_version(message) {
+      Ok((blob, ver)) => (blob, 1i8, ver),
+      Err(e) => {
+        return HttpResponse::InternalServerError().json(DMSendResponse {
+          success: false,
+          message: e,
+        });
+      }
+    },
   };
 
   let insert_result = sqlx::query(
-    "INSERT INTO dm (sender_uid, recipient_uid, message, server_key_version) VALUES (?, ?, ?, ?)",
+    "INSERT INTO dm (sender_uid, recipient_uid, message, encryption_version, server_key_version) VALUES (?, ?, ?, ?, ?)",
   )
   .bind(session_uid)
   .bind(target_uid)
   .bind(stored_message)
+  .bind(encryption_version)
   .bind(server_key_version as i16)
   .execute(&state.db_pool)
   .await;
@@ -2542,8 +2563,11 @@ pub async fn send_direct_message(
       });
 
       let state_clone = state.clone();
-      let msg_preview = if message.len() > 50 {
-          format!("{}...", &message[..47])
+      let msg_preview = if is_e2ee {
+          "New encrypted direct message".to_string()
+      } else if message.chars().count() > 50 {
+          let prefix: String = message.chars().take(47).collect();
+          format!("{}...", prefix)
       } else {
           message.to_string()
       };
@@ -2754,7 +2778,7 @@ pub async fn direct_messages(
   let limit = 21; // Fetch one extra to check for more
   let rows_result = if let Some(before_id) = query.before_id {
     sqlx::query_as::<_, DMMessageRow>(
-      "SELECT dm.id, dm.sender_uid, CAST(COALESCE(CONVERT(sender.username USING utf8mb4), CAST(dm.sender_uid AS CHAR CHARACTER SET utf8mb4)) AS CHAR CHARACTER SET utf8mb4) AS sender_username, CAST(COALESCE(CONVERT(recipient.username USING utf8mb4), CAST(dm.recipient_uid AS CHAR CHARACTER SET utf8mb4)) AS CHAR CHARACTER SET utf8mb4) AS recipient_username, dm.message, DATE_FORMAT(dm.created_at, '%Y-%m-%d %H:%i:%s') AS created_at, DATE_FORMAT(dm.read_at, '%Y-%m-%d %H:%i:%s') AS read_at FROM dm AS dm LEFT JOIN user AS sender ON CONVERT(sender.ib_uid USING utf8mb4) COLLATE utf8mb4_unicode_ci = CAST(dm.sender_uid AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci LEFT JOIN user AS recipient ON CONVERT(recipient.ib_uid USING utf8mb4) COLLATE utf8mb4_unicode_ci = CAST(dm.recipient_uid AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci WHERE ((dm.sender_uid = ? AND dm.recipient_uid = ?) OR (dm.sender_uid = ? AND dm.recipient_uid = ?)) AND dm.id < ? ORDER BY dm.id DESC LIMIT ?",
+      "SELECT dm.id, dm.sender_uid, CAST(COALESCE(CONVERT(sender.username USING utf8mb4), CAST(dm.sender_uid AS CHAR CHARACTER SET utf8mb4)) AS CHAR CHARACTER SET utf8mb4) AS sender_username, CAST(COALESCE(CONVERT(recipient.username USING utf8mb4), CAST(dm.recipient_uid AS CHAR CHARACTER SET utf8mb4)) AS CHAR CHARACTER SET utf8mb4) AS recipient_username, dm.message, dm.encryption_version, DATE_FORMAT(dm.created_at, '%Y-%m-%d %H:%i:%s') AS created_at, DATE_FORMAT(dm.read_at, '%Y-%m-%d %H:%i:%s') AS read_at FROM dm AS dm LEFT JOIN user AS sender ON CONVERT(sender.ib_uid USING utf8mb4) COLLATE utf8mb4_unicode_ci = CAST(dm.sender_uid AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci LEFT JOIN user AS recipient ON CONVERT(recipient.ib_uid USING utf8mb4) COLLATE utf8mb4_unicode_ci = CAST(dm.recipient_uid AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci WHERE ((dm.sender_uid = ? AND dm.recipient_uid = ?) OR (dm.sender_uid = ? AND dm.recipient_uid = ?)) AND dm.id < ? ORDER BY dm.id DESC LIMIT ?",
     )
     .bind(session_uid)
     .bind(target_uid)
@@ -2766,7 +2790,7 @@ pub async fn direct_messages(
     .await
   } else {
     sqlx::query_as::<_, DMMessageRow>(
-      "SELECT dm.id, dm.sender_uid, CAST(COALESCE(CONVERT(sender.username USING utf8mb4), CAST(dm.sender_uid AS CHAR CHARACTER SET utf8mb4)) AS CHAR CHARACTER SET utf8mb4) AS sender_username, CAST(COALESCE(CONVERT(recipient.username USING utf8mb4), CAST(dm.recipient_uid AS CHAR CHARACTER SET utf8mb4)) AS CHAR CHARACTER SET utf8mb4) AS recipient_username, dm.message, DATE_FORMAT(dm.created_at, '%Y-%m-%d %H:%i:%s') AS created_at, DATE_FORMAT(dm.read_at, '%Y-%m-%d %H:%i:%s') AS read_at FROM dm AS dm LEFT JOIN user AS sender ON CONVERT(sender.ib_uid USING utf8mb4) COLLATE utf8mb4_unicode_ci = CAST(dm.sender_uid AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci LEFT JOIN user AS recipient ON CONVERT(recipient.ib_uid USING utf8mb4) COLLATE utf8mb4_unicode_ci = CAST(dm.recipient_uid AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci WHERE (dm.sender_uid = ? AND dm.recipient_uid = ?) OR (dm.sender_uid = ? AND dm.recipient_uid = ?) ORDER BY dm.id DESC LIMIT ?",
+      "SELECT dm.id, dm.sender_uid, CAST(COALESCE(CONVERT(sender.username USING utf8mb4), CAST(dm.sender_uid AS CHAR CHARACTER SET utf8mb4)) AS CHAR CHARACTER SET utf8mb4) AS sender_username, CAST(COALESCE(CONVERT(recipient.username USING utf8mb4), CAST(dm.recipient_uid AS CHAR CHARACTER SET utf8mb4)) AS CHAR CHARACTER SET utf8mb4) AS recipient_username, dm.message, dm.encryption_version, DATE_FORMAT(dm.created_at, '%Y-%m-%d %H:%i:%s') AS created_at, DATE_FORMAT(dm.read_at, '%Y-%m-%d %H:%i:%s') AS read_at FROM dm AS dm LEFT JOIN user AS sender ON CONVERT(sender.ib_uid USING utf8mb4) COLLATE utf8mb4_unicode_ci = CAST(dm.sender_uid AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci LEFT JOIN user AS recipient ON CONVERT(recipient.ib_uid USING utf8mb4) COLLATE utf8mb4_unicode_ci = CAST(dm.recipient_uid AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci WHERE (dm.sender_uid = ? AND dm.recipient_uid = ?) OR (dm.sender_uid = ? AND dm.recipient_uid = ?) ORDER BY dm.id DESC LIMIT ?",
     )
     .bind(session_uid)
     .bind(target_uid)
@@ -2807,19 +2831,52 @@ pub async fn direct_messages(
   let mut messages = rows
     .into_iter()
     .map(|row| {
-      let decrypted_message = decode_dm_message_from_storage(&row.message)
-        .unwrap_or_else(|_| "[DECRYPTION FAILED]".to_string());
-        
-      let rendered_message = crate::render::render_post_with_hashtags(&decrypted_message, row.sender_uid, &row.sender_username);
+      let is_mine = row.sender_uid == session_uid;
+      if row.encryption_version == 2 {
+        match unwrap_e2ee_dm_from_storage(&row.message) {
+          Ok(env_json) => DMMessageResponseItem {
+            id: row.id,
+            sender_user: row.sender_username,
+            recipient_user: row.recipient_username,
+            message: String::new(),
+            encryption_version: 2,
+            e2ee_envelope: Some(env_json),
+            timestamp: row.created_at,
+            is_mine,
+            is_read: row.read_at.is_some(),
+          },
+          Err(_) => DMMessageResponseItem {
+            id: row.id,
+            sender_user: row.sender_username,
+            recipient_user: row.recipient_username,
+            message: "[DECRYPTION FAILED]".to_string(),
+            encryption_version: 1,
+            e2ee_envelope: None,
+            timestamp: row.created_at,
+            is_mine,
+            is_read: row.read_at.is_some(),
+          },
+        }
+      } else {
+        let decrypted_message = decode_dm_message_from_storage(&row.message)
+          .unwrap_or_else(|_| "[DECRYPTION FAILED]".to_string());
+        let rendered_message = crate::render::render_post_with_hashtags(
+          &decrypted_message,
+          row.sender_uid,
+          &row.sender_username,
+        );
 
-      DMMessageResponseItem {
-        id: row.id,
-        sender_user: row.sender_username,
-        recipient_user: row.recipient_username,
-        message: rendered_message,
-        timestamp: row.created_at,
-        is_mine: row.sender_uid == session_uid,
-        is_read: row.read_at.is_some(),
+        DMMessageResponseItem {
+          id: row.id,
+          sender_user: row.sender_username,
+          recipient_user: row.recipient_username,
+          message: rendered_message,
+          encryption_version: row.encryption_version,
+          e2ee_envelope: None,
+          timestamp: row.created_at,
+          is_mine,
+          is_read: row.read_at.is_some(),
+        }
       }
     })
     .collect::<Vec<DMMessageResponseItem>>();
@@ -2909,6 +2966,271 @@ pub async fn direct_message_unread_count(
       unread_count: 0,
     }),
   }
+}
+
+async fn fetch_active_user_pq_key(
+  pool: &sqlx::MySqlPool,
+  uid: i64,
+) -> Result<Option<UserPqKeyRow>, sqlx::Error> {
+  sqlx::query_as::<_, UserPqKeyRow>(
+    "SELECT id, ib_uid, algorithm, public_key, encrypted_private_key, kdf_salt, kdf_params, private_key_nonce FROM user_pq_keys WHERE ib_uid = ? AND is_active = TRUE ORDER BY id DESC LIMIT 1",
+  )
+  .bind(uid)
+  .fetch_optional(pool)
+  .await
+}
+
+#[get("/v1/keys/me")]
+pub async fn get_my_pq_key(req: HttpRequest, state: web::Data<AppState>) -> impl Responder {
+  let Some(session_uid) = get_session_uid(&req) else {
+    return HttpResponse::Unauthorized().json(json!({"success": false, "message": "Login required"}));
+  };
+
+  match fetch_active_user_pq_key(&state.db_pool, session_uid).await {
+    Ok(Some(row)) => HttpResponse::Ok().json(MyKeyInfoResponse {
+      success: true,
+      has_key: true,
+      key_id: Some(row.id),
+      algorithm: Some(row.algorithm),
+      public_key_b64: Some(B64.encode(&row.public_key)),
+      encrypted_private_key_b64: row.encrypted_private_key.as_ref().map(|b| B64.encode(b)),
+      kdf_salt_b64: row.kdf_salt.as_ref().map(|b| B64.encode(b)),
+      kdf_params: row.kdf_params,
+      private_key_nonce_b64: row.private_key_nonce.as_ref().map(|b| B64.encode(b)),
+    }),
+    Ok(None) => HttpResponse::Ok().json(MyKeyInfoResponse {
+      success: true,
+      has_key: false,
+      key_id: None,
+      algorithm: None,
+      public_key_b64: None,
+      encrypted_private_key_b64: None,
+      kdf_salt_b64: None,
+      kdf_params: None,
+      private_key_nonce_b64: None,
+    }),
+    Err(err) => {
+      eprintln!("Failed to query user_pq_keys for {}: {}", session_uid, err);
+      HttpResponse::InternalServerError().json(json!({"success": false, "message": "Database error"}))
+    }
+  }
+}
+
+#[post("/v1/keys/setup")]
+pub async fn setup_my_pq_key(
+  req: HttpRequest,
+  state: web::Data<AppState>,
+  payload: web::Json<KeySetupRequest>,
+) -> impl Responder {
+  let Some(session_uid) = get_session_uid(&req) else {
+    return HttpResponse::Unauthorized().json(json!({"success": false, "message": "Login required"}));
+  };
+
+  let pub_bytes = match decode_base64_exact(&payload.public_key_b64, MLKEM768_PUBLIC_KEY_LEN, "public_key_b64") {
+    Ok(b) => b,
+    Err(msg) => return HttpResponse::BadRequest().json(json!({"success": false, "message": msg})),
+  };
+  if let Err(msg) = validate_mlkem768_public_key(&pub_bytes) {
+    return HttpResponse::BadRequest().json(json!({"success": false, "message": msg}));
+  }
+
+  let enc_priv_bytes = match decode_base64_min(&payload.encrypted_private_key_b64, 80, "encrypted_private_key_b64") {
+    Ok(b) => b,
+    Err(msg) => return HttpResponse::BadRequest().json(json!({"success": false, "message": msg})),
+  };
+  let salt_bytes = match decode_base64_min(&payload.kdf_salt_b64, 16, "kdf_salt_b64") {
+    Ok(b) if b.len() <= 32 => b,
+    Ok(_) => return HttpResponse::BadRequest().json(json!({"success": false, "message": "kdf_salt_b64 must be at most 32 bytes"})),
+    Err(msg) => return HttpResponse::BadRequest().json(json!({"success": false, "message": msg})),
+  };
+  let nonce_bytes = match decode_base64_exact(&payload.private_key_nonce_b64, 12, "private_key_nonce_b64") {
+    Ok(b) => b,
+    Err(msg) => return HttpResponse::BadRequest().json(json!({"success": false, "message": msg})),
+  };
+
+  let kdf_params = payload.kdf_params.trim();
+  if kdf_params.is_empty() || kdf_params.len() > 128 || !kdf_params.starts_with("argon2id:") {
+    return HttpResponse::BadRequest().json(json!({"success": false, "message": "Invalid kdf_params"}));
+  }
+
+  let mut tx = match state.db_pool.begin().await {
+    Ok(t) => t,
+    Err(_) => return HttpResponse::InternalServerError().json(json!({"success": false, "message": "Database error"})),
+  };
+
+  if sqlx::query("UPDATE user_pq_keys SET is_active = FALSE, revoked_at = NOW() WHERE ib_uid = ? AND is_active = TRUE")
+    .bind(session_uid)
+    .execute(&mut *tx)
+    .await
+    .is_err()
+  {
+    return HttpResponse::InternalServerError().json(json!({"success": false, "message": "Database error"}));
+  }
+
+  let insert_res = sqlx::query(
+    "INSERT INTO user_pq_keys (ib_uid, algorithm, public_key, encrypted_private_key, kdf_salt, kdf_params, private_key_nonce, is_active) VALUES (?, 'ML-KEM-768', ?, ?, ?, ?, ?, TRUE)",
+  )
+  .bind(session_uid)
+  .bind(&pub_bytes)
+  .bind(&enc_priv_bytes)
+  .bind(&salt_bytes)
+  .bind(kdf_params)
+  .bind(&nonce_bytes)
+  .execute(&mut *tx)
+  .await;
+
+  let key_id = match insert_res {
+    Ok(res) => res.last_insert_id() as i64,
+    Err(err) => {
+      eprintln!("Failed to insert user_pq_keys for {}: {}", session_uid, err);
+      return HttpResponse::InternalServerError().json(json!({"success": false, "message": "Database error"}));
+    }
+  };
+
+  if tx.commit().await.is_err() {
+    return HttpResponse::InternalServerError().json(json!({"success": false, "message": "Database error"}));
+  }
+
+  HttpResponse::Ok().json(MyKeyInfoResponse {
+    success: true,
+    has_key: true,
+    key_id: Some(key_id),
+    algorithm: Some("ML-KEM-768".to_string()),
+    public_key_b64: Some(B64.encode(&pub_bytes)),
+    encrypted_private_key_b64: Some(B64.encode(&enc_priv_bytes)),
+    kdf_salt_b64: Some(B64.encode(&salt_bytes)),
+    kdf_params: Some(kdf_params.to_string()),
+    private_key_nonce_b64: Some(B64.encode(&nonce_bytes)),
+  })
+}
+
+#[get("/v1/keys/user/{username}")]
+pub async fn get_user_pq_key(
+  req: HttpRequest,
+  state: web::Data<AppState>,
+  path: web::Path<String>,
+) -> impl Responder {
+  if get_session_uid(&req).is_none() {
+    return HttpResponse::Unauthorized().json(json!({"success": false, "message": "Login required"}));
+  }
+
+  let target_username = path.into_inner();
+  let (target_uid, canonical_username) = match lookup_user_by_username(&state, target_username.trim()).await {
+    Ok(Some(found)) => found,
+    Ok(None) => return HttpResponse::NotFound().json(json!({"success": false, "message": "User not found"})),
+    Err(_) => return HttpResponse::InternalServerError().json(json!({"success": false, "message": "Database error"})),
+  };
+
+  match fetch_active_user_pq_key(&state.db_pool, target_uid).await {
+    Ok(Some(row)) => HttpResponse::Ok().json(UserPublicKeyResponse {
+      success: true,
+      has_key: true,
+      uid: Some(target_uid),
+      username: Some(canonical_username),
+      key_id: Some(row.id),
+      algorithm: Some(row.algorithm),
+      public_key_b64: Some(B64.encode(&row.public_key)),
+    }),
+    Ok(None) => HttpResponse::Ok().json(UserPublicKeyResponse {
+      success: true,
+      has_key: false,
+      uid: Some(target_uid),
+      username: Some(canonical_username),
+      key_id: None,
+      algorithm: None,
+      public_key_b64: None,
+    }),
+    Err(_) => HttpResponse::InternalServerError().json(json!({"success": false, "message": "Database error"})),
+  }
+}
+
+#[get("/v1/keys/project/{project_id}")]
+pub async fn get_project_pq_keys(
+  req: HttpRequest,
+  state: web::Data<AppState>,
+  path: web::Path<i64>,
+) -> impl Responder {
+  let Some(session_uid) = get_session_uid(&req) else {
+    return HttpResponse::Unauthorized().json(json!({"success": false, "message": "Login required"}));
+  };
+  let project_id = path.into_inner();
+
+  let session_user = match sqlx::query_scalar::<_, String>(
+    "SELECT username FROM user WHERE CONVERT(ib_uid USING utf8mb4) COLLATE utf8mb4_unicode_ci = ? LIMIT 1",
+  )
+  .bind(session_uid.to_string())
+  .fetch_optional(&state.db_pool)
+  .await
+  {
+    Ok(Some(u)) => u,
+    _ => return HttpResponse::Unauthorized().json(json!({"success": false, "message": "User not found"})),
+  };
+
+  let project = match sqlx::query_as::<_, ProjectProfileRow>(
+    "SELECT id, ib_uid, CAST(COALESCE(ib_uid, '') AS CHAR) AS username, 0 AS total_acknowledgments, project, description, languages, CAST(updated_at AS CHAR) AS updated_at, reinforcements, reinforcements_request FROM project_profile WHERE id = ? LIMIT 1",
+  )
+  .bind(project_id)
+  .fetch_optional(&state.db_pool)
+  .await
+  {
+    Ok(Some(p)) => p,
+    _ => return HttpResponse::NotFound().json(json!({"success": false, "message": "Project not found"})),
+  };
+
+  let reinforcements = project.reinforcements.unwrap_or_default();
+  let is_owner = project.ib_uid == session_uid;
+  let is_reinforcement = reinforcements
+    .split(',')
+    .any(|s| s.trim().eq_ignore_ascii_case(&session_user));
+
+  if !is_owner && !is_reinforcement {
+    return HttpResponse::Forbidden().json(json!({"success": false, "message": "Not a reinforcement"}));
+  }
+
+  let mut member_uids = vec![project.ib_uid];
+  for r in reinforcements.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+    if let Ok(Some((uid, _))) = lookup_user_by_username(&state, r).await {
+      if !member_uids.contains(&uid) {
+        member_uids.push(uid);
+      }
+    }
+  }
+
+  let mut members = Vec::with_capacity(member_uids.len());
+  for uid in member_uids {
+    let uname = sqlx::query_scalar::<_, String>(
+      "SELECT username FROM user WHERE CONVERT(ib_uid USING utf8mb4) COLLATE utf8mb4_unicode_ci = ? LIMIT 1",
+    )
+    .bind(uid.to_string())
+    .fetch_optional(&state.db_pool)
+    .await
+    .ok()
+    .flatten()
+    .unwrap_or_else(|| uid.to_string());
+
+    match fetch_active_user_pq_key(&state.db_pool, uid).await {
+      Ok(Some(k)) => members.push(ProjectMemberKeyInfo {
+        uid,
+        username: uname,
+        has_key: true,
+        key_id: Some(k.id),
+        public_key_b64: Some(B64.encode(&k.public_key)),
+      }),
+      _ => members.push(ProjectMemberKeyInfo {
+        uid,
+        username: uname,
+        has_key: false,
+        key_id: None,
+        public_key_b64: None,
+      }),
+    }
+  }
+
+  HttpResponse::Ok().json(ProjectPublicKeysResponse {
+    success: true,
+    project_id,
+    members,
+  })
 }
 pub fn github_authorize_redirect_uri(req: &HttpRequest) -> String {
   format!("https://{}{}", req.connection_info().host(), "/v1/auth/github/callback")
@@ -3489,23 +3811,110 @@ pub async fn send_project_dm(
         return HttpResponse::Forbidden().json(DMSendResponse { success: false, message: "Not a reinforcement".to_string() });
     }
 
-    let (encrypted_message, server_key_version) = match encode_dm_message_for_storage_with_version(&req.message) {
-        Ok(m) => m,
-        Err(_) => return HttpResponse::InternalServerError().json(DMSendResponse { success: false, message: "Encryption failed".to_string() }),
+    let has_e2ee = req.e2ee_ciphertext_b64.is_some()
+        && req.e2ee_nonce_b64.is_some()
+        && req.e2ee_keys.as_ref().map(|k| !k.is_empty()).unwrap_or(false);
+
+    let insert_ok = if has_e2ee {
+        let ct_b64 = req.e2ee_ciphertext_b64.as_deref().unwrap_or_default().trim();
+        let nonce_b64 = req.e2ee_nonce_b64.as_deref().unwrap_or_default().trim();
+        let e2ee_keys = req.e2ee_keys.as_ref().unwrap();
+
+        if decode_base64_min(ct_b64, 16, "e2ee_ciphertext_b64").is_err()
+            || decode_base64_exact(nonce_b64, 12, "e2ee_nonce_b64").is_err()
+        {
+            return HttpResponse::BadRequest().json(DMSendResponse {
+                success: false,
+                message: "Invalid E2EE project message payload".to_string(),
+            });
+        }
+
+        let mut parsed_keys = Vec::with_capacity(e2ee_keys.len());
+        for item in e2ee_keys {
+            let kem_ct = match decode_base64_exact(&item.kem_ciphertext_b64, MLKEM768_CIPHERTEXT_LEN, "kem_ciphertext_b64") {
+                Ok(b) => b,
+                Err(msg) => return HttpResponse::BadRequest().json(DMSendResponse { success: false, message: msg }),
+            };
+            let wrapped_cek = match decode_base64_exact(&item.wrapped_cek_b64, 48, "wrapped_cek_b64") {
+                Ok(b) => b,
+                Err(msg) => return HttpResponse::BadRequest().json(DMSendResponse { success: false, message: msg }),
+            };
+            parsed_keys.push((item.recipient_uid, item.key_id, kem_ct, wrapped_cek));
+        }
+
+        let inner_json = json!({
+            "v": 2,
+            "nonce": nonce_b64,
+            "ciphertext": ct_b64,
+        })
+        .to_string();
+
+        let (wrapped_blob, server_key_version) = match wrap_at_rest(inner_json.as_bytes()) {
+            Ok(res) => res,
+            Err(_) => return HttpResponse::InternalServerError().json(DMSendResponse { success: false, message: "Encryption failed".to_string() }),
+        };
+
+        let mut tx = match state.db_pool.begin().await {
+            Ok(t) => t,
+            Err(_) => return HttpResponse::InternalServerError().json(DMSendResponse { success: false, message: "Failed to send message".to_string() }),
+        };
+
+        let msg_res = sqlx::query(
+            "INSERT INTO project_dm (project_id, sender_uid, message, encryption_version, server_key_version) VALUES (?, ?, ?, 2, ?)"
+        )
+        .bind(req.project_id)
+        .bind(session_uid)
+        .bind(&wrapped_blob)
+        .bind(server_key_version as i16)
+        .execute(&mut *tx)
+        .await;
+
+        let message_id = match msg_res {
+            Ok(r) => r.last_insert_id() as i64,
+            Err(_) => return HttpResponse::InternalServerError().json(DMSendResponse { success: false, message: "Failed to send message".to_string() }),
+        };
+
+        for (recipient_uid, key_id, kem_ct, wrapped_cek) in parsed_keys {
+            if sqlx::query(
+                "INSERT INTO project_dm_keys (message_id, recipient_uid, key_id, kem_ciphertext, wrapped_cek) VALUES (?, ?, ?, ?, ?)"
+            )
+            .bind(message_id)
+            .bind(recipient_uid)
+            .bind(key_id)
+            .bind(&kem_ct)
+            .bind(&wrapped_cek)
+            .execute(&mut *tx)
+            .await
+            .is_err()
+            {
+                return HttpResponse::InternalServerError().json(DMSendResponse { success: false, message: "Failed to save recipient keys".to_string() });
+            }
+        }
+
+        tx.commit().await.is_ok()
+    } else {
+        if req.message.trim().is_empty() {
+            return HttpResponse::BadRequest().json(DMSendResponse { success: false, message: "Message is required".to_string() });
+        }
+
+        let (encrypted_message, server_key_version) = match encode_dm_message_for_storage_with_version(&req.message) {
+            Ok(m) => m,
+            Err(_) => return HttpResponse::InternalServerError().json(DMSendResponse { success: false, message: "Encryption failed".to_string() }),
+        };
+
+        sqlx::query(
+            "INSERT INTO project_dm (project_id, sender_uid, message, encryption_version, server_key_version) VALUES (?, ?, ?, 1, ?)"
+        )
+        .bind(req.project_id)
+        .bind(session_uid)
+        .bind(&encrypted_message)
+        .bind(server_key_version as i16)
+        .execute(&state.db_pool)
+        .await
+        .is_ok()
     };
 
-    let result = sqlx::query(
-        "INSERT INTO project_dm (project_id, sender_uid, message, server_key_version) VALUES (?, ?, ?, ?)"
-    )
-    .bind(req.project_id)
-    .bind(session_uid)
-    .bind(&encrypted_message)
-    .bind(server_key_version as i16)
-    .execute(&state.db_pool)
-    .await;
-
-    match result {
-        Ok(_) => {
+    if insert_ok {
             let mut recipients = Vec::new();
             if project.ib_uid != session_uid {
                 recipients.push(project.ib_uid);
@@ -3560,8 +3969,8 @@ pub async fn send_project_dm(
                 }
             }
             HttpResponse::Ok().json(DMSendResponse { success: true, message: "Message sent".to_string() })
-        },
-        Err(_) => HttpResponse::InternalServerError().json(DMSendResponse { success: false, message: "Failed to send message".to_string() }),
+    } else {
+        HttpResponse::InternalServerError().json(DMSendResponse { success: false, message: "Failed to send message".to_string() })
     }
 }
 
@@ -3606,9 +4015,9 @@ pub async fn get_project_dm_messages(
     }
 
     let sql = if req.before_id.is_some() {
-        "SELECT pdm.id, pdm.sender_uid, CAST(COALESCE(user.username, '') AS CHAR) AS sender_username, pdm.message, CAST(pdm.created_at AS CHAR) AS created_at FROM project_dm pdm LEFT JOIN user ON CAST(user.ib_uid AS UNSIGNED) = pdm.sender_uid WHERE pdm.project_id = ? AND pdm.id < ? ORDER BY pdm.id DESC LIMIT 50"
+        "SELECT pdm.id, pdm.sender_uid, CAST(COALESCE(user.username, '') AS CHAR) AS sender_username, pdm.message, pdm.encryption_version, CAST(pdm.created_at AS CHAR) AS created_at FROM project_dm pdm LEFT JOIN user ON CAST(user.ib_uid AS UNSIGNED) = pdm.sender_uid WHERE pdm.project_id = ? AND pdm.id < ? ORDER BY pdm.id DESC LIMIT 50"
     } else {
-        "SELECT pdm.id, pdm.sender_uid, CAST(COALESCE(user.username, '') AS CHAR) AS sender_username, pdm.message, CAST(pdm.created_at AS CHAR) AS created_at FROM project_dm pdm LEFT JOIN user ON CAST(user.ib_uid AS UNSIGNED) = pdm.sender_uid WHERE pdm.project_id = ? ORDER BY pdm.id DESC LIMIT 50"
+        "SELECT pdm.id, pdm.sender_uid, CAST(COALESCE(user.username, '') AS CHAR) AS sender_username, pdm.message, pdm.encryption_version, CAST(pdm.created_at AS CHAR) AS created_at FROM project_dm pdm LEFT JOIN user ON CAST(user.ib_uid AS UNSIGNED) = pdm.sender_uid WHERE pdm.project_id = ? ORDER BY pdm.id DESC LIMIT 50"
     };
 
     let mut query = sqlx::query_as::<_, ProjectDMMessageRow>(sql).bind(req.project_id);
@@ -3621,24 +4030,94 @@ pub async fn get_project_dm_messages(
         Err(_) => return HttpResponse::InternalServerError().json(ProjectDMMessagesResponse { success: false, messages: vec![], has_more: false }),
     };
 
+    let v2_ids: Vec<i64> = rows
+        .iter()
+        .filter(|r| r.encryption_version == 2)
+        .map(|r| r.id)
+        .collect();
+
+    let mut key_map: std::collections::HashMap<i64, ProjectDmKeyRow> = std::collections::HashMap::new();
+    if !v2_ids.is_empty() {
+        let placeholders = vec!["?"; v2_ids.len()].join(", ");
+        let key_sql = format!(
+            "SELECT message_id, key_id, kem_ciphertext, wrapped_cek FROM project_dm_keys WHERE recipient_uid = ? AND message_id IN ({})",
+            placeholders
+        );
+        let mut key_query = sqlx::query_as::<_, ProjectDmKeyRow>(&key_sql).bind(session_uid);
+        for id in &v2_ids {
+            key_query = key_query.bind(*id);
+        }
+        if let Ok(key_rows) = key_query.fetch_all(&state.db_pool).await {
+            for kr in key_rows {
+                key_map.insert(kr.message_id, kr);
+            }
+        }
+    }
+
     let mut messages = Vec::new();
     let has_more = rows.len() == 50;
 
     for row in rows.into_iter().rev() {
-        let plaintext = match decode_dm_message_from_storage(&row.message) {
-            Ok(pt) => pt,
-            Err(_) => "[Encrypted message unreadable]".to_string(),
-        };
+        let is_mine = row.sender_uid == session_uid;
+        if row.encryption_version == 2 {
+            let inner = decode_dm_message_from_storage(&row.message)
+                .ok()
+                .and_then(|s| serde_json::from_str::<Value>(&s).ok());
+            let key_row = key_map.get(&row.id);
 
-        let rendered_markdown = crate::render::render_post_with_hashtags(&plaintext, row.sender_uid, &row.sender_username);
+            if let (Some(inner_val), Some(kr)) = (inner, key_row) {
+                let ct_b64 = inner_val.get("ciphertext").and_then(|v| v.as_str()).map(|s| s.to_string());
+                let nonce_b64 = inner_val.get("nonce").and_then(|v| v.as_str()).map(|s| s.to_string());
+                messages.push(ProjectDMMessageResponseItem {
+                    id: row.id,
+                    sender_user: row.sender_username,
+                    message: String::new(),
+                    encryption_version: 2,
+                    e2ee_ciphertext_b64: ct_b64,
+                    e2ee_nonce_b64: nonce_b64,
+                    e2ee_key_id: Some(kr.key_id),
+                    e2ee_kem_ciphertext_b64: Some(B64.encode(&kr.kem_ciphertext)),
+                    e2ee_wrapped_cek_b64: Some(B64.encode(&kr.wrapped_cek)),
+                    timestamp: row.created_at,
+                    is_mine,
+                });
+            } else {
+                messages.push(ProjectDMMessageResponseItem {
+                    id: row.id,
+                    sender_user: row.sender_username,
+                    message: "[Encrypted message unavailable for this key]".to_string(),
+                    encryption_version: 1,
+                    e2ee_ciphertext_b64: None,
+                    e2ee_nonce_b64: None,
+                    e2ee_key_id: None,
+                    e2ee_kem_ciphertext_b64: None,
+                    e2ee_wrapped_cek_b64: None,
+                    timestamp: row.created_at,
+                    is_mine,
+                });
+            }
+        } else {
+            let plaintext = match decode_dm_message_from_storage(&row.message) {
+                Ok(pt) => pt,
+                Err(_) => "[Encrypted message unreadable]".to_string(),
+            };
 
-        messages.push(ProjectDMMessageResponseItem {
-            id: row.id,
-            sender_user: row.sender_username,
-            message: rendered_markdown,
-            timestamp: row.created_at,
-            is_mine: row.sender_uid == session_uid,
-        });
+            let rendered_markdown = crate::render::render_post_with_hashtags(&plaintext, row.sender_uid, &row.sender_username);
+
+            messages.push(ProjectDMMessageResponseItem {
+                id: row.id,
+                sender_user: row.sender_username,
+                message: rendered_markdown,
+                encryption_version: row.encryption_version,
+                e2ee_ciphertext_b64: None,
+                e2ee_nonce_b64: None,
+                e2ee_key_id: None,
+                e2ee_kem_ciphertext_b64: None,
+                e2ee_wrapped_cek_b64: None,
+                timestamp: row.created_at,
+                is_mine,
+            });
+        }
     }
 
     HttpResponse::Ok().json(ProjectDMMessagesResponse { success: true, messages, has_more })
