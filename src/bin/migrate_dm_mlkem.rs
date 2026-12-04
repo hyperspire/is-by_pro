@@ -41,13 +41,17 @@ async fn connect_mysql() -> Result<MySqlPool, sqlx::Error> {
 }
 
 async fn verify_table_ready(pool: &MySqlPool, table: &str) -> Result<(), String> {
-  let data_type = sqlx::query_scalar::<_, String>(
-    "SELECT LOWER(DATA_TYPE) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = 'message' LIMIT 1",
+  let data_type_bytes = sqlx::query_scalar::<_, Vec<u8>>(
+    "SELECT DATA_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = 'message' LIMIT 1",
   )
   .bind(table)
   .fetch_optional(pool)
   .await
   .map_err(|e| format!("Failed to inspect {}.message: {}", table, e))?;
+
+  let data_type = data_type_bytes
+    .as_deref()
+    .map(|b| String::from_utf8_lossy(b).to_ascii_lowercase());
 
   if data_type.as_deref() != Some("mediumblob") {
     return Err(format!(

@@ -94,15 +94,15 @@ async fn index_exists(pool: &MySqlPool, table: &str, index: &str) -> Result<bool
 }
 
 async fn ensure_mediumblob_column(pool: &MySqlPool, table: &str, column: &str) -> Result<(), sqlx::Error> {
-  let data_type = sqlx::query_scalar::<_, String>(
-    "SELECT LOWER(DATA_TYPE) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ? LIMIT 1",
+  let is_mediumblob = sqlx::query_scalar::<_, i64>(
+    "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ? AND LOWER(DATA_TYPE) = 'mediumblob'",
   )
   .bind(table)
   .bind(column)
-  .fetch_optional(pool)
+  .fetch_one(pool)
   .await?;
 
-  if data_type.as_deref() != Some("mediumblob") {
+  if is_mediumblob == 0 {
     let sql = format!("ALTER TABLE {} MODIFY COLUMN {} MEDIUMBLOB NOT NULL", table, column);
     sqlx::query(&sql).execute(pool).await?;
   }
