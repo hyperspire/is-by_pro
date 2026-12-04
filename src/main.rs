@@ -131,8 +131,10 @@ async fn main() -> std::io::Result<()> {
 
   HttpServer::new(move || {
     let allowed_origin = format!("https://{}", DOMAIN);
+    let allowed_www_origin = format!("https://www.{}", DOMAIN);
     let cors = Cors::default()
       .allowed_origin(&allowed_origin)
+      .allowed_origin(&allowed_www_origin)
       .allowed_methods(vec!["GET", "POST"])
       .allow_any_header();
 
@@ -154,7 +156,7 @@ async fn main() -> std::io::Result<()> {
           .headers()
           .get("origin")
           .and_then(|v| v.to_str().ok())
-          .map(|origin| origin.eq_ignore_ascii_case(&allowed_origin))
+          .map(|origin| origin.eq_ignore_ascii_case(&allowed_origin) || origin.eq_ignore_ascii_case(&allowed_www_origin))
           .unwrap_or(true);
 
         let method_ok = method == Method::GET || method == Method::POST || method == Method::HEAD;

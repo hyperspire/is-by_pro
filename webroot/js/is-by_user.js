@@ -361,7 +361,7 @@ function attachDirectMessageEventListeners() {
       return;
     }
 
-    let action = dmForm.action;
+    let action = '/v1/dm/send';
     let payload = null;
 
     try {
@@ -378,7 +378,7 @@ function attachDirectMessageEventListeners() {
           method: 'GET',
           headers: { 'Accept': 'application/json' },
         });
-        const keysData = await keysResp.json();
+        const keysData = await parseJsonResponse(keysResp);
         if (!keysData.success || !Array.isArray(keysData.members)) {
           setDMStatus(dmStatus, false, keysData.message || 'Failed to fetch project member keys');
           return;
@@ -414,7 +414,7 @@ function attachDirectMessageEventListeners() {
           method: 'GET',
           headers: { 'Accept': 'application/json' },
         });
-        const recData = await recResp.json();
+        const recData = await parseJsonResponse(recResp);
         if (!recData.success) {
           setDMStatus(dmStatus, false, recData.message || 'Failed to fetch recipient public key');
           return;
@@ -447,7 +447,7 @@ function attachDirectMessageEventListeners() {
         body: JSON.stringify(payload),
       });
 
-      const data = await response.json();
+      const data = await parseJsonResponse(response);
       if (data.success === true) {
         messageField.value = '';
         setDMStatus(dmStatus, true, data.message || 'Message sent');
@@ -1891,6 +1891,16 @@ window.submitPollVote = async function(postid, optionIndex) {
 
 // --- Post-Quantum E2EE Key Management & DM Helpers ---
 
+async function parseJsonResponse(resp) {
+  const text = await resp.text();
+  try {
+    return JSON.parse(text);
+  } catch (_err) {
+    const snippet = text.trim().slice(0, 160);
+    throw new Error(`HTTP ${resp.status}: ${snippet || resp.statusText || 'Invalid JSON response'}`);
+  }
+}
+
 async function getE2eeWasm() {
   if (window.__ibE2eeWasm) {
     return window.__ibE2eeWasm;
@@ -2030,7 +2040,7 @@ function showE2eePassphraseModal(mode, serverKeyInfo) {
               private_key_nonce_b64: generated.private_key_nonce_b64,
             }),
           });
-          const data = await resp.json();
+          const data = await parseJsonResponse(resp);
           if (!data.success || !data.key_id) {
             throw new Error(data.message || 'Failed to save public key');
           }
@@ -2088,7 +2098,7 @@ async function ensureLocalE2eeKey(options = {}) {
       return null;
     }
 
-    const meData = await meResp.json();
+    const meData = await parseJsonResponse(meResp);
     if (!meData.success) {
       return null;
     }
